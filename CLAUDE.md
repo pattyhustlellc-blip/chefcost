@@ -68,8 +68,9 @@ Order Guide specifics: par levels are stored in the browser's localStorage (`che
 ## Known weak spots (do not fix silently; propose first)
 
 - **Security debt:** `app_users.password` is stored in plain text, login compares it from the browser, and the whole user row (password included) is saved in localStorage as `chefcost_user`. Tenant isolation is enforced by the app's queries; whether Supabase Row Level Security backs it up has not been verified. Any fix must migrate existing users without locking anyone out or losing data.
+- The AI proxy Worker accepts requests from anyone unless its code checks the origin or a token (unverified); an open proxy can spend the Anthropic credit.
+- Billing has no payment flow: Upgrade buttons only show an alert, `restaurants.plan` is changed by hand, and trials never expire. In-app prices ($19 Starter / $49 Pro) differ from the landing page ($29); Hector has not decided which is right.
 - `src/App.jsx` is a single 5,000-line file; splitting it is a good future task but needs a plan.
-- `public/index.html` points to a `favicon.ico` that does not exist in `public/`.
 - Two Vercel hostnames have appeared (`chef-cost-app-woad.vercel.app` and `patty-hustle.vercel.app`); ask which is production.
 
 ## More context
