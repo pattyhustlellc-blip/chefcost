@@ -134,15 +134,6 @@ const CAT_ING = [
 
 const DEFAULT_RECIPE_CATS = [];
 
-const INIT_USERS = [
-  { id:1, name:"Chef Owner",   email:"admin@chefcost.app",  password:"admin123",  role:"admin",    avatar:"CO",
-    permissions:{ dashboard:"edit",ingredients:"edit",recipes:"edit",invoices:"edit",inventory:"edit",shopping:"edit",settings:"edit" } },
-  { id:2, name:"Carlos López", email:"carlos@chefcost.app", password:"carlos123", role:"chef",     avatar:"CL",
-    permissions:{ dashboard:"view",ingredients:"edit",recipes:"edit",invoices:"view",inventory:"view",shopping:"view",settings:null } },
-  { id:3, name:"María Gómez",  email:"maria@chefcost.app",  password:"maria123",  role:"employee", avatar:"MG",
-    permissions:{ dashboard:"view",ingredients:"view",recipes:"view",invoices:null,inventory:"edit",shopping:"edit",settings:null } },
-];
-
 const INIT_INGREDIENTS = [
   { id:1,  name:"Carne molida",   category:"carnes",      supplier:"Restaurant Depot", unit_purchase:"lb",    unit_use:"oz",    price:4.99,  prev_price:4.50, pack_size:null },
   { id:2,  name:"Pollo",          category:"carnes",      supplier:"Restaurant Depot", unit_purchase:"lb",    unit_use:"oz",    price:2.57,  prev_price:2.40, pack_size:null },
