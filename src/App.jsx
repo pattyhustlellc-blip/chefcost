@@ -515,6 +515,7 @@ const NAV = [
   { id:"inventory",   icon:"ti-box",               es:"Inventario",       en:"Inventory" },
   { id:"wastelog",    icon:"ti-trash",             es:"Desperdicio",      en:"Waste Log" },
   { id:"shopping",    icon:"ti-shopping-cart",     es:"Compras",          en:"Shopping" },
+  { id:"sales",       icon:"ti-chart-bar",         es:"Ventas",           en:"Sales" },
 ];
 
 // ─── LOGIN ───────────────────────────────────────────────────────────────────
@@ -4521,6 +4522,576 @@ function ShoppingListOLD() {
   );
 }
 
+// ─── SALES (Ventas) ──────────────────────────────────────────────────────────
+// Sales come in as a report file from any POS (Square or other), or as a total typed by hand.
+// Only totals and a per-dish summary are saved (table sales_reports, _workspace/sql/04).
+// Customer names, emails, card digits and transaction IDs in the file are never stored.
+
+// Header names that identify each column. First match wins, so the most specific go first.
+const SALES_COLS = {
+  item:  [/^item( name)?$/, /^menu item$/, /^product( name)?$/, /^producto$/, /^art[ií]culo$/, /^plato$/, /^name$/, /^nombre$/, /^description$/, /^descripci[oó]n$/],
+  qty:   [/^qty$/, /^quantity$/, /^cantidad$/, /^items? sold$/, /^units? sold$/, /^sold$/, /^vendidos?$/, /^count$/],
+  net:   [/^net sales$/, /^ventas netas$/, /^net amount$/, /^net total$/, /^total neto$/, /^net$/, /^neto$/],
+  gross: [/^gross sales$/, /^ventas brutas$/, /^gross$/, /^total sales$/, /^sales$/, /^ventas$/, /^amount$/, /^importe$/, /^total$/],
+  disc:  [/^discounts?( & comps)?$/, /^descuentos?$/],
+  date:  [/^date$/, /^fecha$/, /^business date$/, /^day$/, /^d[ií]a$/],
+  cat:   [/^category$/, /^categor[ií]a$/],
+};
+const SALES_TOTAL_ROW = /^(total|totals|grand total|subtotal|total general|totales)$/i;
+
+// CSV with quoted fields (fields may contain commas and line breaks). Detects , ; or tab.
+function parseCSV(text) {
+  text = text.replace(/^\uFEFF/, "");
+  const first = text.split(/\r?\n/, 1)[0] || "";
+  const count = (ch) => first.split(ch).length;
+  const delim = [",", ";", "\t"].sort((a, b) => count(b) - count(a))[0];
+  const rows = []; let row = []; let cell = ""; let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === delim) { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(x => String(x).trim() !== ""));
+}
+
+// "$1,234.50", "(12.49)", "-$2.26", "1.234,50", 12.5 → number (NaN when it isn't a number)
+function parseMoney(v) {
+  if (typeof v === "number") return v;
+  let s = String(v ?? "").trim();
+  if (!s) return NaN;
+  const neg = /^\(.*\)$/.test(s) || /^-/.test(s) || /^[^\d]*-/.test(s);
+  s = s.replace(/[^\d.,]/g, "");
+  if (!s) return NaN;
+  const lastDot = s.lastIndexOf("."), lastComma = s.lastIndexOf(",");
+  if (lastComma > lastDot) {
+    // comma is the decimal mark only when it is followed by 1-2 digits (1.234,50 / 12,5)
+    s = /,\d{1,2}$/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  } else s = s.replace(/,/g, "");
+  const n = parseFloat(s);
+  return isNaN(n) ? NaN : (neg ? -n : n);
+}
+
+// A date cell → "YYYY-MM-DD" (or null). US order (month/day) unless the first number is > 12.
+function parseDateCell(v) {
+  if (v instanceof Date && !isNaN(v)) return v.toISOString().slice(0, 10);
+  const s = String(v ?? "").trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
+  if (m) {
+    let a = +m[1], b = +m[2], y = +m[3];
+    if (y < 100) y += 2000;
+    let mo = a, d = b;
+    if (a > 12 && b <= 12) { mo = b; d = a; }
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  }
+  return null;
+}
+
+// First and last day of the month of an ISO date.
+function monthBounds(iso) {
+  const [y, m] = iso.split("-").map(Number);
+  const last = new Date(y, m, 0).getDate();
+  return [`${y}-${String(m).padStart(2, "0")}-01`, `${y}-${String(m).padStart(2, "0")}-${String(last).padStart(2, "0")}`];
+}
+
+// Period from the dates found: one month → the whole month; otherwise first to last date.
+function salesPeriodFromDates(dates) {
+  const ds = dates.filter(Boolean).sort();
+  if (!ds.length) return ["", ""];
+  const a = ds[0], b = ds[ds.length - 1];
+  if (a.slice(0, 7) === b.slice(0, 7)) return monthBounds(a);
+  return [a, b];
+}
+
+function guessSalesCol(headers, key) {
+  const norm = headers.map(h => String(h ?? "").trim().toLowerCase());
+  for (const re of SALES_COLS[key]) { const i = norm.findIndex(h => re.test(h)); if (i >= 0) return i; }
+  return -1;
+}
+
+// Reads a 2D array of cells and works out what kind of report it is.
+//   summary: one row per metric (e.g. Square "Sales summary"): uses the "Net sales" row.
+//   table:   one row per sale or per dish, with a header row: columns are guessed, user can change them.
+function analyzeSalesRows(rows, fileName) {
+  const label = (r) => String(r[0] ?? "").trim().toLowerCase();
+  const sumRow = (re) => {
+    const r = rows.find(x => re.test(label(x)));
+    if (!r) return null;
+    const nums = r.slice(1).map(parseMoney).filter(n => !isNaN(n));
+    return nums.length ? nums.reduce((s, n) => s + n, 0) : null;
+  };
+  const net = sumRow(/^(net sales|ventas netas)$/);
+  if (net != null) {
+    const headerDates = (rows[0] || []).map(parseDateCell);
+    let [start, end] = salesPeriodFromDates(headerDates);
+    if (!start) [start, end] = salesPeriodFromName(fileName);
+    return { mode: "summary", net, gross: sumRow(/^(gross sales|ventas brutas)$/), disc: sumRow(/^(discounts( & comps)?|descuentos)$/), start, end };
+  }
+  // Header row: the first row with 3+ filled cells that names a sales or item column.
+  let h = rows.findIndex(r => r.filter(x => String(x ?? "").trim()).length >= 3 && (guessSalesCol(r, "item") >= 0 || guessSalesCol(r, "net") >= 0 || guessSalesCol(r, "gross") >= 0));
+  if (h < 0) h = 0;
+  const headers = (rows[h] || []).map(x => String(x ?? "").trim());
+  const net_i = guessSalesCol(headers, "net");
+  const map = {
+    item: guessSalesCol(headers, "item"),
+    qty:  guessSalesCol(headers, "qty"),
+    net:  net_i >= 0 ? net_i : guessSalesCol(headers, "gross"),
+    date: guessSalesCol(headers, "date"),
+    cat:  guessSalesCol(headers, "cat"),
+  };
+  return { mode: "table", headerIdx: h, headers, data: rows.slice(h + 1), map };
+}
+
+function salesPeriodFromName(name) {
+  const m = String(name || "").match(/(\d{4}-\d{2}-\d{2})\D+(\d{4}-\d{2}-\d{2})/);
+  return m ? [m[1], m[2]] : ["", ""];
+}
+
+// Adds up the table rows with the chosen columns.
+function summarizeSalesTable(data, map) {
+  const byItem = {}; let net = 0; let rowsUsed = 0; const dates = [];
+  for (const r of data) {
+    const name = map.item >= 0 ? String(r[map.item] ?? "").trim() : "";
+    if (map.item >= 0 && (!name || SALES_TOTAL_ROW.test(name))) continue;
+    const amount = map.net >= 0 ? parseMoney(r[map.net]) : NaN;
+    if (isNaN(amount)) continue;
+    const qtyRaw = map.qty >= 0 ? parseMoney(r[map.qty]) : NaN;
+    const qty = isNaN(qtyRaw) ? 1 : qtyRaw;
+    net += amount; rowsUsed++;
+    if (map.date >= 0) dates.push(parseDateCell(r[map.date]));
+    if (name) {
+      const k = name.toLowerCase();
+      if (!byItem[k]) byItem[k] = { name, category: map.cat >= 0 ? String(r[map.cat] ?? "").trim() : "", qty: 0, net: 0 };
+      byItem[k].qty += qty; byItem[k].net += amount;
+    }
+  }
+  const items = Object.values(byItem)
+    .map(i => ({ ...i, qty: Math.round(i.qty * 100) / 100, net: Math.round(i.net * 100) / 100 }))
+    .sort((a, b) => b.net - a.net);
+  return { net: Math.round(net * 100) / 100, items, rowsUsed, dates };
+}
+
+function loadXLSXLib() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
+    s.onload = () => resolve(window.XLSX);
+    s.onerror = () => reject(new Error("xlsx"));
+    document.head.appendChild(s);
+  });
+}
+
+async function readSalesFile(file) {
+  const name = file.name || "";
+  if (/\.(xlsx|xls)$/i.test(name)) {
+    const XLSX = await loadXLSXLib();
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" })
+      .filter(r => r.some(x => String(x).trim() !== ""));
+  }
+  return parseCSV(await file.text());
+}
+
+function Sales() {
+  const { lang, currency, currentUser, invoices } = useApp();
+  const isMobile = useIsMobile();
+  const showToast = useToast();
+  const en = lang === "en";
+  const rid = currentUser?.restaurant_id;
+  const canEdit = currentUser?.role === "admin" || currentUser?.permissions?.sales === "edit";
+  const [reports, setReports] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [missingTable, setMissingTable] = useState(false);
+  const [counts, setCounts] = useState([]);           // inventory counts: [{id, date, value}]
+  const [imp, setImp] = useState(null);               // file being imported
+  const [manual, setManual] = useState(null);         // hand-typed total: {start, end, net}
+  const [saving, setSaving] = useState(false);
+  const [selId, setSelId] = useState(null);
+  const [startCount, setStartCount] = useState("auto");
+  const [endCount, setEndCount] = useState("auto");
+  const fileRef = useRef(null);
+
+  const isMissingTable = (err) => err && (err.code === "42P01" || err.code === "PGRST205" || /sales_reports/.test(err.message || ""));
+
+  useEffect(() => {
+    async function load() {
+      const [rep, cnt] = await Promise.all([
+        supabase.from("sales_reports").select("*").eq("restaurant_id", rid).order("period_start", { ascending: false }),
+        supabase.from("inventory_counts").select("id,count_date,total_value").eq("restaurant_id", rid).order("count_date", { ascending: true }),
+      ]);
+      if (rep.error) { if (isMissingTable(rep.error)) setMissingTable(true); }
+      else setReports(rep.data || []);
+      if (!cnt.error) setCounts((cnt.data || []).map(c => {
+        const d = new Date(c.count_date);
+        const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        return { id: c.id, date: local, value: parseFloat(c.total_value) || 0 };
+      }));
+      setLoading(false);
+    }
+    load();
+  }, [rid]);
+
+  const fmtDay = (iso) => iso ? new Date(iso + "T00:00:00").toLocaleDateString(en ? "en-US" : "es-US", { day: "numeric", month: "short", year: "numeric" }) : "—";
+  const fmtPeriod = (a, b) => `${fmtDay(a)} – ${fmtDay(b)}`;
+  const money = (n) => (n < 0 ? "-" : "") + currency + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  async function onFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const rows = await readSalesFile(file);
+      if (!rows.length) { alert(en ? "The file is empty." : "El archivo está vacío."); return; }
+      const a = analyzeSalesRows(rows, file.name);
+      if (a.mode === "table") {
+        const s = summarizeSalesTable(a.data, a.map);
+        let [start, end] = salesPeriodFromDates(s.dates);
+        if (!start) [start, end] = salesPeriodFromName(file.name);
+        setImp({ ...a, fileName: file.name, start, end });
+      } else setImp({ ...a, fileName: file.name });
+      setManual(null);
+    } catch (err) {
+      alert(en ? "Could not read that file. Upload a CSV or Excel file." : "No se pudo leer ese archivo. Sube un archivo CSV o Excel.");
+    }
+  }
+
+  // What the import would save, recomputed as the user changes columns or dates.
+  const preview = (() => {
+    if (!imp) return null;
+    if (imp.mode === "summary") return { net: imp.net, gross: imp.gross, disc: imp.disc, items: [], rowsUsed: 0 };
+    const s = summarizeSalesTable(imp.data, imp.map);
+    return { net: s.net, gross: null, disc: null, items: s.items, rowsUsed: s.rowsUsed };
+  })();
+
+  function setMap(k, v) {
+    setImp(x => {
+      const map = { ...x.map, [k]: parseInt(v, 10) };
+      const next = { ...x, map };
+      if (k === "date") {
+        const [start, end] = salesPeriodFromDates(summarizeSalesTable(x.data, map).dates);
+        if (start) { next.start = start; next.end = end; }
+      }
+      return next;
+    });
+  }
+
+  async function saveReport(row) {
+    if (!row.period_start || !row.period_end) { alert(en ? "Choose the start and end dates of the period." : "Elige la fecha de inicio y de fin del período."); return; }
+    if (row.period_end < row.period_start) { alert(en ? "The end date is before the start date." : "La fecha final es anterior a la inicial."); return; }
+    const same = reports.find(r => r.period_start === row.period_start && r.period_end === row.period_end);
+    if (same && !window.confirm(en
+      ? `There is already a report for ${fmtPeriod(row.period_start, row.period_end)}. Replace it with this one?`
+      : `Ya hay un reporte para ${fmtPeriod(row.period_start, row.period_end)}. ¿Reemplazarlo con este?`)) return;
+    setSaving(true);
+    const { data, error } = await supabase.from("sales_reports").insert({ ...row, restaurant_id: rid, created_by: currentUser?.name || "" }).select().single();
+    if (error) {
+      setSaving(false);
+      if (isMissingTable(error)) { setMissingTable(true); return; }
+      alert((en ? "Could not save: " : "No se pudo guardar: ") + error.message);
+      return;
+    }
+    if (same) await supabase.from("sales_reports").delete().eq("id", same.id).eq("restaurant_id", rid);
+    setReports(p => [data, ...p.filter(r => r.id !== same?.id)].sort((a, b) => b.period_start.localeCompare(a.period_start)));
+    setSelId(data.id); setStartCount("auto"); setEndCount("auto");
+    setImp(null); setManual(null); setSaving(false);
+    showToast(en ? "Sales saved" : "Ventas guardadas");
+  }
+
+  function saveImport() {
+    if (!(preview.net > 0)) { alert(en ? "No sales found with those columns. Check the sales column." : "No se encontraron ventas con esas columnas. Revisa la columna de ventas."); return; }
+    saveReport({
+      period_start: imp.start, period_end: imp.end,
+      net_sales: preview.net, gross_sales: preview.gross, discounts: preview.disc,
+      items: preview.items, source: imp.mode === "summary" ? "file-summary" : "file-items", file_name: imp.fileName,
+    });
+  }
+
+  function saveManual() {
+    const net = parseMoney(manual.net);
+    if (!(net > 0)) { alert(en ? "Enter the net sales amount." : "Escribe el monto de ventas netas."); return; }
+    saveReport({ period_start: manual.start, period_end: manual.end, net_sales: net, items: [], source: "manual" });
+  }
+
+  async function deleteReport(r) {
+    if (!window.confirm(en ? `Delete the sales for ${fmtPeriod(r.period_start, r.period_end)}?` : `¿Eliminar las ventas de ${fmtPeriod(r.period_start, r.period_end)}?`)) return;
+    const { error } = await supabase.from("sales_reports").delete().eq("id", r.id).eq("restaurant_id", rid);
+    if (error) { alert(error.message); return; }
+    setReports(p => p.filter(x => x.id !== r.id));
+    if (selId === r.id) setSelId(null);
+  }
+
+  // ── Real food cost for the selected period ──
+  const sel = reports.find(r => r.id === selId) || reports[0] || null;
+  const addDays = (iso, n) => { const d = new Date(iso + "T00:00:00"); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  let fc = null;
+  if (sel) {
+    // Opening count: the last one on or before the first day (or the day after).
+    // Closing count: the last one after the opening, up to 3 days after the period ends.
+    const autoStart = [...counts].reverse().find(c => c.date <= addDays(sel.period_start, 1)) || null;
+    const autoEnd = [...counts].reverse().find(c => c.date <= addDays(sel.period_end, 3) && c.date > (autoStart ? autoStart.date : addDays(sel.period_start, -1))) || null;
+    const pick = (v, auto) => v === "auto" ? auto : v === "none" ? null : counts.find(c => String(c.id) === v) || null;
+    const cs = pick(startCount, autoStart), ce = pick(endCount, autoEnd);
+    const invs = (invoices || []).filter(i => i.date && i.date >= sel.period_start && i.date <= sel.period_end);
+    const purchases = invs.reduce((s, i) => s + (isNaN(parseMoney(i.total)) ? 0 : parseMoney(i.total)), 0);
+    const net = parseFloat(sel.net_sales) || 0;
+    const complete = !!(cs && ce);
+    const used = complete ? cs.value + purchases - ce.value : purchases;
+    const pct = net > 0 ? (used / net) * 100 : null;
+    fc = { cs, ce, invs, purchases, net, complete, used, pct };
+  }
+  const fcColor = (p) => p == null ? TEXT2 : p <= 30 ? FC_OK : p <= 40 ? FC_WARN : FC_ERR;
+
+  const secHead = { fontSize: 13, color: TEXT2, textTransform: "uppercase", letterSpacing: 0.3, margin: "0 0 6px 16px" };
+  const group = { background: SURF, borderRadius: 12, overflow: "hidden", border: `1px solid ${BDR}` };
+  const sep = (left) => <span aria-hidden="true" style={{ position: "absolute", left, right: 0, top: 0, height: 1, background: BDR }}/>;
+  const row = { position: "relative", display: "flex", alignItems: "center", gap: 12, minHeight: 48, padding: "10px 16px" };
+  const countLabel = (c) => `${fmtDay(c.date)} · ${money(c.value)}`;
+  const colSelect = (k, label, optional) => (
+    <label style={{ display: "flex", flexDirection: "column", gap: 5, flex: "1 1 160px", minWidth: 0 }}>
+      <span style={g.lbl}>{label}</span>
+      <select style={{ ...g.sel, width: "100%" }} value={imp.map[k]} onChange={e => setMap(k, e.target.value)}>
+        <option value={-1}>{optional ? (en ? "— None —" : "— Ninguna —") : (en ? "— Choose —" : "— Elegir —")}</option>
+        {imp.headers.map((h, i) => <option key={i} value={i}>{h || `${en ? "Column" : "Columna"} ${i + 1}`}</option>)}
+      </select>
+    </label>
+  );
+  const dateInputs = (obj, set) => (
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+      <label style={{ display: "flex", flexDirection: "column", gap: 5, flex: "1 1 150px" }}>
+        <span style={g.lbl}>{en ? "From" : "Desde"}</span>
+        <input type="date" style={g.inp} value={obj.start || ""} onChange={e => set({ ...obj, start: e.target.value })}/>
+      </label>
+      <label style={{ display: "flex", flexDirection: "column", gap: 5, flex: "1 1 150px" }}>
+        <span style={g.lbl}>{en ? "To" : "Hasta"}</span>
+        <input type="date" style={g.inp} value={obj.end || ""} onChange={e => set({ ...obj, end: e.target.value })}/>
+      </label>
+    </div>
+  );
+
+  if (loading) return <div style={{ padding: 20, color: TEXT2, fontSize: 13 }}>{en ? "Loading…" : "Cargando…"}</div>;
+
+  return (
+    <div style={{ padding: isMobile ? 12 : 20, display: "flex", flexDirection: "column", gap: 22, maxWidth: 820 }}>
+      {missingTable && (
+        <div style={{ ...group, padding: "14px 16px", display: "flex", gap: 12, alignItems: "flex-start" }}>
+          <i className="ti ti-database-exclamation" aria-hidden="true" style={{ fontSize: 20, color: FC_WARN, marginTop: 1 }}/>
+          <div style={{ fontSize: 13, color: TEXT, lineHeight: 1.5 }}>
+            <b>{en ? "One setup step is missing." : "Falta un paso de configuración."}</b>{" "}
+            {en ? "The sales table does not exist yet in the database. Your administrator needs to run the file 04-add-sales-reports.sql once in Supabase. Nothing else changes."
+                : "La tabla de ventas todavía no existe en la base de datos. Hay que correr una vez el archivo 04-add-sales-reports.sql en Supabase. No cambia nada más."}
+          </div>
+        </div>
+      )}
+
+      {/* ── Upload ── */}
+      {canEdit && !imp && !manual && (
+        <div>
+          <h2 style={secHead}>{en ? "Add sales" : "Agregar ventas"}</h2>
+          <div style={{ ...group, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ fontSize: 13, color: TEXT2, lineHeight: 1.5 }}>
+              {en ? "Upload the sales report from your POS (Square or any other) as CSV or Excel. A report by item also tells ChefCost how many of each dish you sold. Only totals are saved: no customer, card or phone data."
+                  : "Sube el reporte de ventas de tu sistema (Square u otro) en CSV o Excel. Si es el reporte por artículo, ChefCost también sabe cuántos vendiste de cada plato. Solo se guardan los totales: nada de clientes, tarjetas ni teléfonos."}
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button style={g.btnP} onClick={() => fileRef.current?.click()} disabled={missingTable}>
+                <i className="ti ti-upload" aria-hidden="true"/>{en ? "Upload report" : "Subir reporte"}
+              </button>
+              <button style={g.btnS} disabled={missingTable} onClick={() => { const t = new Date(); const [a, b] = monthBounds(`${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-01`); setManual({ start: a, end: b, net: "" }); }}>
+                <i className="ti ti-pencil" aria-hidden="true"/>{en ? "Type the total" : "Escribir el total"}
+              </button>
+              <input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls,text/csv" style={{ display: "none" }} onChange={onFile}/>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Import preview ── */}
+      {imp && (
+        <div>
+          <h2 style={secHead}>{en ? "Check before saving" : "Revisa antes de guardar"}</h2>
+          <div style={{ ...group, padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: TEXT2, minWidth: 0 }}>
+              <i className="ti ti-file-spreadsheet" aria-hidden="true" style={{ fontSize: 18 }}/>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{imp.fileName}</span>
+            </div>
+            {imp.mode === "table" ? (
+              <>
+                <div style={{ fontSize: 13, color: TEXT2 }}>{en ? "Which column is which? ChefCost guessed; change any that are wrong." : "¿Qué columna es cuál? ChefCost las adivinó; cambia la que esté mal."}</div>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  {colSelect("item", en ? "Dish / item" : "Plato / artículo", true)}
+                  {colSelect("qty", en ? "Quantity sold" : "Cantidad vendida", true)}
+                  {colSelect("net", en ? "Net sales (or total)" : "Ventas netas (o total)", false)}
+                  {colSelect("date", en ? "Date" : "Fecha", true)}
+                </div>
+              </>
+            ) : (
+              <div style={{ fontSize: 13, color: TEXT2 }}>{en ? "Sales summary: the \"Net sales\" row is used." : "Resumen de ventas: se usa la fila \"Net sales\" (ventas netas)."}</div>
+            )}
+            {dateInputs(imp, setImp)}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div style={{ flex: "1 1 160px", background: SURF2, borderRadius: 10, padding: "10px 14px" }}>
+                <div style={{ fontSize: 12, color: TEXT2 }}>{en ? "Net sales" : "Ventas netas"}</div>
+                <div style={{ fontSize: 22, fontWeight: 700, color: TEXT }}>{money(preview.net)}</div>
+              </div>
+              {imp.mode === "table" && (
+                <div style={{ flex: "1 1 160px", background: SURF2, borderRadius: 10, padding: "10px 14px" }}>
+                  <div style={{ fontSize: 12, color: TEXT2 }}>{en ? "Dishes" : "Platos"}</div>
+                  <div style={{ fontSize: 22, fontWeight: 700, color: TEXT }}>{preview.items.length}</div>
+                  <div style={{ fontSize: 11, color: TEXT2 }}>{preview.rowsUsed} {en ? "lines read" : "líneas leídas"}</div>
+                </div>
+              )}
+            </div>
+            {preview.items.length > 0 && (
+              <div style={{ border: `1px solid ${BDR}`, borderRadius: 10, overflow: "hidden" }}>
+                <div style={{ display: "flex", gap: 8, padding: "8px 12px", fontSize: 12, color: TEXT2, background: SURF2 }}>
+                  <span style={{ flex: 1 }}>{en ? "Dish" : "Plato"}</span><span style={{ width: 60, textAlign: "right" }}>{en ? "Sold" : "Vendidos"}</span><span style={{ width: 90, textAlign: "right" }}>{en ? "Net sales" : "Ventas"}</span>
+                </div>
+                {preview.items.slice(0, 8).map((it, i) => (
+                  <div key={i} style={{ display: "flex", gap: 8, padding: "8px 12px", fontSize: 13, borderTop: `1px solid ${BDR}` }}>
+                    <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: TEXT }}>{it.name}</span>
+                    <span style={{ width: 60, textAlign: "right", color: TEXT2 }}>{it.qty}</span>
+                    <span style={{ width: 90, textAlign: "right", color: TEXT }}>{money(it.net)}</span>
+                  </div>
+                ))}
+                {preview.items.length > 8 && <div style={{ padding: "8px 12px", fontSize: 12, color: TEXT2, borderTop: `1px solid ${BDR}` }}>+{preview.items.length - 8} {en ? "more" : "más"}</div>}
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <button style={g.btnS} onClick={() => setImp(null)}>{en ? "Cancel" : "Cancelar"}</button>
+              <button style={g.btnP} onClick={saveImport} disabled={saving}>{saving ? (en ? "Saving…" : "Guardando…") : (en ? "Save sales" : "Guardar ventas")}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Hand-typed total ── */}
+      {manual && (
+        <div>
+          <h2 style={secHead}>{en ? "Type the total" : "Escribir el total"}</h2>
+          <div style={{ ...group, padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
+            {dateInputs(manual, setManual)}
+            <label style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <span style={g.lbl}>{en ? "Net sales for the period (after discounts, without tax or tips)" : "Ventas netas del período (después de descuentos, sin impuestos ni propinas)"}</span>
+              <input style={g.inp} inputMode="decimal" placeholder="0.00" value={manual.net} onChange={e => setManual({ ...manual, net: e.target.value })}/>
+            </label>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <button style={g.btnS} onClick={() => setManual(null)}>{en ? "Cancel" : "Cancelar"}</button>
+              <button style={g.btnP} onClick={saveManual} disabled={saving}>{saving ? (en ? "Saving…" : "Guardando…") : (en ? "Save sales" : "Guardar ventas")}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Real food cost ── */}
+      {sel && fc && (
+        <div>
+          <h2 style={secHead}>{en ? "Real food cost" : "Food cost real"}</h2>
+          <div style={group}>
+            <div style={{ padding: "16px", display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+              <div style={{ flex: 1, minWidth: 180 }}>
+                <div style={{ fontSize: 15, fontWeight: 600, color: TEXT }}>{fmtPeriod(sel.period_start, sel.period_end)}</div>
+                <div style={{ fontSize: 12, color: TEXT2, marginTop: 2 }}>
+                  {fc.complete
+                    ? (en ? "Opening inventory + purchases − closing inventory, divided by net sales." : "Inventario inicial + compras − inventario final, dividido entre ventas netas.")
+                    : (en ? "Estimate: purchases ÷ net sales. Add an opening and a closing inventory count for the real number." : "Estimado: compras ÷ ventas netas. Para el número real hace falta un conteo de inventario al inicio y otro al final.")}
+                </div>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontSize: 34, fontWeight: 700, color: fcColor(fc.pct), lineHeight: 1 }}>{fc.pct == null ? "—" : `${fc.pct.toFixed(1)}%`}</div>
+                <div style={{ fontSize: 12, color: TEXT2, marginTop: 4 }}>{fc.complete ? (en ? "Food cost" : "Food cost") : (en ? "Estimated" : "Estimado")} · {en ? "target ≤30%" : "meta ≤30%"}</div>
+              </div>
+            </div>
+            <div style={{ ...row, flexWrap: isMobile ? "wrap" : "nowrap", gap: isMobile ? 8 : 12 }}>{sep(16)}
+              <span style={{ flex: 1, fontSize: 14, color: TEXT, minWidth: 140 }}>{en ? "Opening inventory" : "Inventario inicial"}</span>
+              <select aria-label={en ? "Opening inventory count" : "Conteo de inventario inicial"} style={{ ...g.sel, width: isMobile ? "100%" : "auto", maxWidth: isMobile ? "100%" : 260 }} value={startCount} onChange={e => setStartCount(e.target.value)}>
+                <option value="auto">{fc.cs && startCount === "auto" ? countLabel(fc.cs) : (en ? "Automatic" : "Automático")}</option>
+                {counts.map(c => <option key={c.id} value={String(c.id)}>{countLabel(c)}</option>)}
+                <option value="none">{en ? "No count" : "Sin conteo"}</option>
+              </select>
+            </div>
+            <div style={row}>{sep(16)}
+              <span style={{ flex: 1, fontSize: 14, color: TEXT }}>{en ? "Purchases" : "Compras"} <span style={{ fontSize: 12, color: TEXT2 }}>({fc.invs.length} {en ? (fc.invs.length === 1 ? "invoice" : "invoices") : (fc.invs.length === 1 ? "factura" : "facturas")})</span></span>
+              <span style={{ fontSize: 14, color: TEXT }}>+ {money(fc.purchases)}</span>
+            </div>
+            <div style={{ ...row, flexWrap: isMobile ? "wrap" : "nowrap", gap: isMobile ? 8 : 12 }}>{sep(16)}
+              <span style={{ flex: 1, fontSize: 14, color: TEXT, minWidth: 140 }}>{en ? "Closing inventory" : "Inventario final"}</span>
+              <select aria-label={en ? "Closing inventory count" : "Conteo de inventario final"} style={{ ...g.sel, width: isMobile ? "100%" : "auto", maxWidth: isMobile ? "100%" : 260 }} value={endCount} onChange={e => setEndCount(e.target.value)}>
+                <option value="auto">{fc.ce && endCount === "auto" ? countLabel(fc.ce) : (en ? "Automatic" : "Automático")}</option>
+                {counts.map(c => <option key={c.id} value={String(c.id)}>{countLabel(c)}</option>)}
+                <option value="none">{en ? "No count" : "Sin conteo"}</option>
+              </select>
+            </div>
+            <div style={row}>{sep(16)}
+              <span style={{ flex: 1, fontSize: 14, color: TEXT, fontWeight: 600 }}>{en ? "Food cost used" : "Costo de comida usado"}</span>
+              <span style={{ fontSize: 14, color: TEXT, fontWeight: 600 }}>{money(fc.used)}</span>
+            </div>
+            <div style={row}>{sep(16)}
+              <span style={{ flex: 1, fontSize: 14, color: TEXT }}>{en ? "Net sales" : "Ventas netas"}</span>
+              <span style={{ fontSize: 14, color: TEXT }}>{money(fc.net)}</span>
+            </div>
+          </div>
+          {fc.invs.length === 0 && (
+            <div style={{ fontSize: 12, color: FC_WARN, margin: "8px 16px 0", display: "flex", gap: 6, alignItems: "center" }}>
+              <i className="ti ti-alert-triangle" aria-hidden="true"/>
+              {en ? "There are no invoices in this period, so purchases count as $0." : "No hay facturas en este período, así que las compras cuentan como $0."}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Saved periods ── */}
+      {!missingTable && (
+        <div>
+          <h2 style={secHead}>{en ? "Saved sales" : "Ventas guardadas"}</h2>
+          <div style={group}>
+            {reports.length === 0 && (
+              <div style={{ padding: "16px", fontSize: 13, color: TEXT2 }}>{en ? "No sales yet. Upload your first report." : "Todavía no hay ventas. Sube tu primer reporte."}</div>
+            )}
+            {reports.map((r, i) => {
+              const active = sel && sel.id === r.id;
+              const nItems = Array.isArray(r.items) ? r.items.length : 0;
+              return (
+                <div key={r.id} style={{ ...row, cursor: "pointer", background: active ? "rgba(120,120,128,0.08)" : SURF }}
+                  role="button" tabIndex={0} aria-pressed={active}
+                  onClick={() => { setSelId(r.id); setStartCount("auto"); setEndCount("auto"); }}
+                  onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { setSelId(r.id); setStartCount("auto"); setEndCount("auto"); } }}>
+                  {i > 0 && sep(16)}
+                  <i className={`ti ${active ? "ti-circle-check-filled" : "ti-calendar"}`} aria-hidden="true" style={{ fontSize: 18, color: active ? ACCENT : TEXT2 }}/>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, color: TEXT, fontWeight: 500 }}>{fmtPeriod(r.period_start, r.period_end)}</div>
+                    <div style={{ fontSize: 12, color: TEXT2, marginTop: 2 }}>
+                      {r.source === "manual" ? (en ? "Typed by hand" : "Escrito a mano") : (nItems ? `${nItems} ${en ? (nItems === 1 ? "dish" : "dishes") : (nItems === 1 ? "plato" : "platos")}` : (en ? "Totals only" : "Solo totales"))}
+                    </div>
+                  </div>
+                  <span style={{ fontSize: 14, color: TEXT, fontWeight: 600 }}>{money(parseFloat(r.net_sales) || 0)}</span>
+                  {canEdit && (
+                    <button aria-label={en ? "Delete" : "Eliminar"} title={en ? "Delete" : "Eliminar"} onClick={e => { e.stopPropagation(); deleteReport(r); }}
+                      style={{ ...g.btnI, width: 36, height: 36, padding: 0, justifyContent: "center", color: FC_ERR }}>
+                      <i className="ti ti-trash" aria-hidden="true" style={{ fontSize: 16 }}/>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Settings() {
   const { currentUser, setUser, users, setUsers, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, ingredients, restaurantName, plan, setPlan, inventoryDate, setInventoryDate } = useApp();
   const [tab,setTab]=useState("account");
@@ -4570,7 +5141,7 @@ function Settings() {
     const { error } = await supabase.from("app_settings").update({ main_supplier: val }).eq("restaurant_id", rid);
     if (error) console.error("Error guardando proveedor principal:", error.message);
   }
-  const MODS=[{id:"dashboard",icon:"ti-layout-dashboard",label:"Dashboard"},{id:"ingredients",icon:"ti-basket",label:t("totalIngredients",lang)},{id:"recipes",icon:"ti-book",label:t("tabIngredients",lang)==="Ingredients"?"Recipes":"Recetas"},{id:"invoices",icon:"ti-receipt",label:lang==="en"?"Invoices":"Facturas"},{id:"inventory",icon:"ti-box",label:lang==="en"?"Inventory":"Inventario"},{id:"wastelog",icon:"ti-trash",label:"Waste Log"}];
+  const MODS=[{id:"dashboard",icon:"ti-layout-dashboard",label:"Dashboard"},{id:"ingredients",icon:"ti-basket",label:t("totalIngredients",lang)},{id:"recipes",icon:"ti-book",label:t("tabIngredients",lang)==="Ingredients"?"Recipes":"Recetas"},{id:"invoices",icon:"ti-receipt",label:lang==="en"?"Invoices":"Facturas"},{id:"inventory",icon:"ti-box",label:lang==="en"?"Inventory":"Inventario"},{id:"wastelog",icon:"ti-trash",label:"Waste Log"},{id:"sales",icon:"ti-chart-bar",label:lang==="en"?"Sales":"Ventas"}];
   return (
     <div style={{padding:24,display:"flex",flexDirection:"column",gap:16,maxWidth:680}}>
       <div role="tablist" style={{display:"flex",gap:4,background:"rgba(120,120,128,0.12)",borderRadius:10,padding:4,width:"fit-content",maxWidth:"100%",overflowX:"auto"}}>
@@ -5078,6 +5649,7 @@ const MORE_ITEMS = [
   { id:"ingredients", icon:"ti-basket",       es:"Ingredientes", en:"Ingredients" },
   { id:"wastelog",    icon:"ti-trash",        es:"Desperdicio",  en:"Waste Log" },
   { id:"shopping",    icon:"ti-shopping-cart",es:"Compras",      en:"Shopping" },
+  { id:"sales",       icon:"ti-chart-bar",    es:"Ventas",       en:"Sales" },
   { id:"settings",    icon:"ti-settings",     es:"Configuración",en:"Settings" },
 ];
 
@@ -5249,7 +5821,7 @@ export default function App() {
 
   const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, plan, setPlan, inventoryDate, setInventoryDate };
 
-  const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, settings:<Settings/> };
+  const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales:<Sales/>, settings:<Settings/> };
   const visibleNav = [...NAV.filter(n=>canAccess(n.id)), { id:"settings", icon:"ti-settings", es:"Configuración", en:"Settings" }];
 
   if (dbLoading) {
