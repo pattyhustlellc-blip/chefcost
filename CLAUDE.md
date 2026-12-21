@@ -24,7 +24,7 @@ A multi-tenant food-cost manager for restaurants and food trucks (PWA, ES/EN). I
 - Styling is inline style objects plus color constants at the top of App.jsx (`ACCENT #C8312B`, `BG #F3F3F3`, etc.). No CSS framework.
 - Backend: Supabase, called directly from the browser with the client in `src/App.jsx` lines ~5-9 (URL and publishable key hardcoded as fallbacks; env overrides: `REACT_APP_SUPABASE_URL`, `REACT_APP_SUPABASE_KEY`). The publishable key is public by design.
 - AI invoice scanning: the browser POSTs to a Cloudflare Worker (`chefcost-proxy.patty-hustlellc.workers.dev`, model `claude-sonnet-4-6`, `max_tokens: 4000`) in `Invoices()`. **The Worker's source is not in this repo** (it lives in Hector's Cloudflare account).
-- Runtime CDN loads: SheetJS from cdnjs (Excel export, `exportExcel()`), Tabler icons from unpkg (`public/index.html`).
+- Runtime CDN loads: SheetJS from cdnjs (Excel export, `exportExcel()`), Tabler icons from unpkg (`public/index.html`), pinned to `@tabler/icons-webfont@3.60.0/dist/tabler-icons.min.css`. Keep a version in that URL: the unversioned link broke when v3 moved the file to `dist/`, and every icon in the app disappeared.
 - PWA: `public/manifest.json` and `public/sw.js` (network-first, no aggressive caching). `vercel.json` sets no-cache headers on HTML and `sw.js` so updates show on reload.
 - Hosting: Vercel, auto-deploy from GitHub `pattyhustlellc-blip/chefcost`, branch `main`.
 
