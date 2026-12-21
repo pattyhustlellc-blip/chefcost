@@ -2187,6 +2187,9 @@ function Recipes() {
     setEd(null); setAN(false);
   }
   async function removeRecipe(id) {
+    const rec = recipes.find(x=>x.id===id);
+    const nm = rec?.name || "";
+    if (!window.confirm(lang==="en" ? `Delete "${nm}"? This cannot be undone.` : `¿Eliminar "${nm}"? No se puede deshacer.`)) return;
     const { error } = await supabase.from("recipes").delete().eq("id", id);
     if (error) { alert("Error eliminando receta: "+error.message); return; }
     setRecipes(p=>p.filter(r=>r.id!==id));
@@ -2332,8 +2335,8 @@ function Recipes() {
                       <td style={g.td}>
                         <div style={{display:"flex",gap:5}}>
                           <button style={g.btnI} onClick={()=>askAndPrintRecipe(r,ingredients,lang,recipes,currency)}><i className="ti ti-file-download" style={{fontSize:12}}/>PDF</button>
-                          <button style={g.btnI} onClick={()=>setEd(r)}><i className="ti ti-pencil" style={{fontSize:12}}/>{t("edit",lang)}</button>
-                          <button style={g.btnD} onClick={()=>removeRecipe(r.id)}><i className="ti ti-trash" style={{fontSize:12}}/>{t("delete",lang)}</button>
+                          <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(r)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${r.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                          <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeRecipe(r.id)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${r.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
                         </div>
                       </td>
                     </tr>
