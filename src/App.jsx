@@ -492,6 +492,8 @@ const NAV = [
 // ─── LOGIN ───────────────────────────────────────────────────────────────────
 // ─── REGISTER ────────────────────────────────────────────────────────────────
 function Register({ onBack }) {
+  const { lang } = useApp();
+  const es = lang === "es";
   const [step, setStep]     = useState(1); // 1=restaurant name+country, 2=admin account, 3=done
   const [restName, setRN]   = useState("");
   const [country, setCountry] = useState("US");
@@ -507,20 +509,20 @@ function Register({ onBack }) {
 
   async function createAccount() {
     setErr("");
-    if (!name.trim()) { setErr("Enter your name."); return; }
-    if (!email.trim()) { setErr("Enter your email."); return; }
-    if (pwd.length < 6) { setErr("Password must be at least 6 characters."); return; }
-    if (pwd !== pwd2) { setErr("Passwords don't match."); return; }
+    if (!name.trim()) { setErr(es?"Escribe tu nombre.":"Enter your name."); return; }
+    if (!email.trim()) { setErr(es?"Escribe tu correo.":"Enter your email."); return; }
+    if (pwd.length < 6) { setErr(es?"La contraseña debe tener al menos 6 caracteres.":"Password must be at least 6 characters."); return; }
+    if (pwd !== pwd2) { setErr(es?"Las contraseñas no coinciden.":"Passwords don't match."); return; }
     setLoad(true);
     try {
       // 1. Check email not already in use
       const { data: existing } = await supabase.from("app_users").select("id").eq("email", email).maybeSingle();
-      if (existing) { setErr("An account with this email already exists."); setLoad(false); return; }
+      if (existing) { setErr(es?"Ya existe una cuenta con este correo.":"An account with this email already exists."); setLoad(false); return; }
 
       // 2. Create restaurant
       const slug = restName.trim().toLowerCase().replace(/\s+/g,"-").replace(/[^a-z0-9-]/g,"");
       const { data: rest, error: restErr } = await supabase.from("restaurants").insert({ name: restName.trim(), slug, plan:"trial" }).select().single();
-      if (restErr) { setErr("Error creating restaurant: "+restErr.message); setLoad(false); return; }
+      if (restErr) { setErr((es?"Error creando el restaurante: ":"Error creating restaurant: ")+restErr.message); setLoad(false); return; }
 
       // 3. Create admin user
       const { error: userErr } = await supabase.from("app_users").insert({
@@ -528,11 +530,11 @@ function Register({ onBack }) {
         role: "admin", restaurant_id: rest.id,
         permissions: { dashboard:"edit", ingredients:"edit", recipes:"edit", invoices:"edit", inventory:"edit", wastelog:"edit", shopping:"edit" },
       });
-      if (userErr) { setErr("Error creating user: "+userErr.message); setLoad(false); return; }
+      if (userErr) { setErr((es?"Error creando el usuario: ":"Error creating user: ")+userErr.message); setLoad(false); return; }
 
       // 4. Create default app_settings row for this restaurant
       await supabase.from("app_settings").insert({
-        restaurant_id: rest.id, lang:"en", main_supplier:"", shopping_submitted:false,
+        restaurant_id: rest.id, lang, main_supplier:"", shopping_submitted:false,
         currency: selectedCountry.currency, unit_system: selectedCountry.unitSystem,
       });
 
@@ -545,12 +547,12 @@ function Register({ onBack }) {
     <div style={{ textAlign:"center", display:"flex", flexDirection:"column", alignItems:"center", gap:8 }}>
       <img src="/knives-logo.png" alt="ChefCost" style={{ width:100, height:100, objectFit:"contain", display:"block" }}/>
       <div style={{ fontSize:20, fontWeight:800, letterSpacing:1, color:TEXT }}>CHEFCOST</div>
-      <div style={{ fontSize:10, fontWeight:600, letterSpacing:3, color:TEXT2, textTransform:"uppercase", marginTop:-6 }}>Food Cost Manager</div>
+      <div style={{ fontSize:10, fontWeight:600, letterSpacing:3, color:TEXT2, textTransform:"uppercase", marginTop:-6 }}>{es?"Control de costos":"Food Cost Manager"}</div>
     </div>
   );
 
   // Step indicators
-  const steps = ["Restaurant","Account","Done"];
+  const steps = es ? ["Restaurante","Cuenta","Listo"] : ["Restaurant","Account","Done"];
   const stepBar = (
     <div style={{ display:"flex", alignItems:"center", gap:0, marginBottom:4 }}>
       {steps.map((s,i) => (
@@ -572,17 +574,20 @@ function Register({ onBack }) {
   if (step===3) return (
     <div style={{ minHeight:"100vh", background:BG, display:"flex", alignItems:"center", justifyContent:"center", padding:20 }}>
       <div style={{ width:"100%", maxWidth:400, display:"flex", flexDirection:"column", gap:20 }}>
+        <LangSwitch/>
         {logo}
         <div style={{ ...g.card, padding:28, display:"flex", flexDirection:"column", alignItems:"center", gap:16, textAlign:"center" }}>
           <div style={{ width:56, height:56, borderRadius:"50%", background:"rgba(15,123,15,0.12)", display:"flex", alignItems:"center", justifyContent:"center" }}>
             <i className="ti ti-circle-check" style={{ fontSize:30, color:FC_OK }}/>
           </div>
-          <div style={{ fontSize:17, fontWeight:700 }}>Account created!</div>
+          <div style={{ fontSize:17, fontWeight:700 }}>{es?"¡Cuenta creada!":"Account created!"}</div>
           <div style={{ fontSize:13, color:TEXT2, lineHeight:1.5 }}>
-            <strong>{restName}</strong> is ready.<br/>Sign in with your email and password to get started.
+            {es
+              ? <><strong>{restName}</strong> está listo.<br/>Inicia sesión con tu correo y contraseña para empezar.</>
+              : <><strong>{restName}</strong> is ready.<br/>Sign in with your email and password to get started.</>}
           </div>
           <button style={{ ...g.btnP, width:"100%", justifyContent:"center" }} onClick={onBack}>
-            <i className="ti ti-login"/>Sign in
+            <i className="ti ti-login"/>{es?"Iniciar sesión":"Sign in"}
           </button>
         </div>
       </div>
@@ -592,11 +597,12 @@ function Register({ onBack }) {
   return (
     <div style={{ minHeight:"100vh", background:BG, display:"flex", alignItems:"center", justifyContent:"center", padding:20 }}>
       <div style={{ width:"100%", maxWidth:400, display:"flex", flexDirection:"column", gap:20 }}>
+        <LangSwitch/>
         {logo}
         <div style={{ ...g.card, padding:24, display:"flex", flexDirection:"column", gap:16 }}>
           <div>
-            <div style={{ fontSize:15, fontWeight:700, marginBottom:2 }}>Create your account</div>
-            <div style={{ fontSize:12, color:TEXT2 }}>Free trial — no credit card required</div>
+            <div style={{ fontSize:15, fontWeight:700, marginBottom:2 }}>{es?"Crea tu cuenta":"Create your account"}</div>
+            <div style={{ fontSize:12, color:TEXT2 }}>{es?"Prueba gratis, sin tarjeta de crédito":"Free trial — no credit card required"}</div>
           </div>
 
           {stepBar}
@@ -610,29 +616,29 @@ function Register({ onBack }) {
           {step===1 && (
             <>
               <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
-                <label style={g.lbl}>Restaurant name</label>
-                <input style={g.inp} placeholder="e.g. Patty Hustle" value={restName}
+                <label style={g.lbl} htmlFor="regRest">{es?"Nombre del restaurante":"Restaurant name"}</label>
+                <input id="regRest" style={g.inp} placeholder={es?"ej. Patty Hustle":"e.g. Patty Hustle"} value={restName}
                   onChange={e=>{setRN(e.target.value);setErr("");}}
                   onKeyDown={e=>e.key==="Enter"&&restName.trim()&&setStep(2)}
                   autoFocus/>
-                <div style={{ fontSize:11, color:TEXT2 }}>This is what your team will see in the app.</div>
+                <div style={{ fontSize:11, color:TEXT2 }}>{es?"Es lo que tu equipo verá en la app.":"This is what your team will see in the app."}</div>
               </div>
               <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
-                <label style={g.lbl}>Country / Region</label>
-                <select style={g.inp} value={country} onChange={e=>setCountry(e.target.value)}>
+                <label style={g.lbl} htmlFor="regCountry">{es?"País / Región":"Country / Region"}</label>
+                <select id="regCountry" style={g.inp} value={country} onChange={e=>setCountry(e.target.value)}>
                   {COUNTRIES.map(c=>(
-                    <option key={c.code} value={c.code}>{c.name}</option>
+                    <option key={c.code} value={c.code}>{countryName(c, lang)}</option>
                   ))}
                 </select>
                 <div style={{ fontSize:11, color:TEXT2, display:"flex", gap:12 }}>
-                  <span>Currency: <strong>{selectedCountry.currency}</strong></span>
-                  <span>Units: <strong>{selectedCountry.unitSystem === "imperial" ? "Imperial (lb, oz)" : "Metric (kg, g)"}</strong></span>
+                  <span>{es?"Moneda":"Currency"}: <strong>{selectedCountry.currency}</strong></span>
+                  <span>{es?"Unidades":"Units"}: <strong>{selectedCountry.unitSystem === "imperial" ? (es?"Imperial (lb, oz)":"Imperial (lb, oz)") : (es?"Métrico (kg, g)":"Metric (kg, g)")}</strong></span>
                 </div>
               </div>
               <button style={{ ...g.btnP, width:"100%", justifyContent:"center", opacity:restName.trim()?1:0.5 }}
-                onClick={()=>{ if(!restName.trim()){setErr("Enter your restaurant name.");return;} setStep(2); }}
+                onClick={()=>{ if(!restName.trim()){setErr(es?"Escribe el nombre de tu restaurante.":"Enter your restaurant name.");return;} setStep(2); }}
                 disabled={!restName.trim()}>
-                Continue <i className="ti ti-arrow-right"/>
+                {es?"Continuar":"Continue"} <i className="ti ti-arrow-right"/>
               </button>
             </>
           )}
@@ -641,37 +647,37 @@ function Register({ onBack }) {
             <>
               <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
                 <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
-                  <label style={g.lbl}>Your name</label>
-                  <input style={g.inp} placeholder="Maria Garcia" value={name} onChange={e=>{setName(e.target.value);setErr("");}} autoFocus/>
+                  <label style={g.lbl} htmlFor="regName">{es?"Tu nombre":"Your name"}</label>
+                  <input id="regName" style={g.inp} placeholder="Maria Garcia" value={name} onChange={e=>{setName(e.target.value);setErr("");}} autoFocus/>
                 </div>
                 <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
-                  <label style={g.lbl}>Email</label>
-                  <input style={g.inp} type="email" placeholder="you@restaurant.com" value={email} onChange={e=>{setEmail(e.target.value);setErr("");}}/>
+                  <label style={g.lbl} htmlFor="regEmail">{es?"Correo":"Email"}</label>
+                  <input id="regEmail" style={g.inp} type="email" placeholder={es?"tu@restaurante.com":"you@restaurant.com"} value={email} onChange={e=>{setEmail(e.target.value);setErr("");}}/>
                 </div>
                 <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
-                  <label style={g.lbl}>Password</label>
+                  <label style={g.lbl} htmlFor="regPwd">{es?"Contraseña":"Password"}</label>
                   <div style={{ position:"relative" }}>
-                    <input style={{ ...g.inp, paddingRight:48 }} type={show?"text":"password"} placeholder="Min 6 characters" value={pwd}
+                    <input id="regPwd" style={{ ...g.inp, paddingRight:48 }} type={show?"text":"password"} placeholder={es?"Mínimo 6 caracteres":"Min 6 characters"} value={pwd}
                       onChange={e=>{setPwd(e.target.value);setErr("");}}/>
                     <button type="button" style={{ position:"absolute", right:2, top:"50%", transform:"translateY(-50%)", width:44, height:44, display:"flex", alignItems:"center", justifyContent:"center", background:"none", border:"none", color:TEXT2, cursor:"pointer", borderRadius:10 }}
-                      onClick={()=>setShow(v=>!v)} aria-label={show?"Hide password":"Show password"} title={show?"Hide password":"Show password"} aria-pressed={show}><i className={`ti ${show?"ti-eye-off":"ti-eye"}`} style={{ fontSize:20 }}/></button>
+                      onClick={()=>setShow(v=>!v)} aria-label={show?(es?"Ocultar contraseña":"Hide password"):(es?"Mostrar contraseña":"Show password")} title={show?(es?"Ocultar contraseña":"Hide password"):(es?"Mostrar contraseña":"Show password")} aria-pressed={show}><i className={`ti ${show?"ti-eye-off":"ti-eye"}`} style={{ fontSize:20 }}/></button>
                   </div>
                 </div>
                 <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
-                  <label style={g.lbl}>Confirm password</label>
-                  <input style={g.inp} type={show?"text":"password"} placeholder="Repeat password" value={pwd2}
+                  <label style={g.lbl} htmlFor="regPwd2">{es?"Confirma la contraseña":"Confirm password"}</label>
+                  <input id="regPwd2" style={g.inp} type={show?"text":"password"} placeholder={es?"Repite la contraseña":"Repeat password"} value={pwd2}
                     onChange={e=>{setPwd2(e.target.value);setErr("");}}
                     onKeyDown={e=>e.key==="Enter"&&createAccount()}/>
                 </div>
               </div>
               <div style={{ display:"flex", gap:8 }}>
-                <button style={{ ...g.btnS, flex:0 }} onClick={()=>setStep(1)}>
+                <button style={{ ...g.btnS, flex:0 }} onClick={()=>setStep(1)} aria-label={es?"Atrás":"Back"}>
                   <i className="ti ti-arrow-left"/>
                 </button>
                 <button style={{ ...g.btnP, flex:1, justifyContent:"center", opacity:load?0.7:1 }} onClick={createAccount} disabled={load}>
                   {load
-                    ? <><i className="ti ti-loader-2" style={{ animation:"spin 0.8s linear infinite" }}/>Creating...</>
-                    : <><i className="ti ti-check"/>Create account</>
+                    ? <><i className="ti ti-loader-2" style={{ animation:"spin 0.8s linear infinite" }}/>{es?"Creando...":"Creating..."}</>
+                    : <><i className="ti ti-check"/>{es?"Crear cuenta":"Create account"}</>
                   }
                 </button>
               </div>
@@ -681,12 +687,35 @@ function Register({ onBack }) {
 
         <div style={{ textAlign:"center" }}>
           <button style={{ background:"none", border:"none", color:TEXT2, fontSize:12, cursor:"pointer", textDecoration:"underline" }} onClick={onBack}>
-            ← Back to sign in
+            ← {es?"Volver a iniciar sesión":"Back to sign in"}
           </button>
         </div>
       </div>
     </div>
   );
+}
+
+// ES | EN switch for the login and sign-up screens (before app_settings is loaded)
+function LangSwitch() {
+  const { lang, setLang } = useApp();
+  const pick = (l) => { setLang(l); try { localStorage.setItem("chefcost_lang", l); } catch(e) {} };
+  return (
+    <div role="group" aria-label={lang==="es"?"Idioma":"Language"} style={{ display:"grid", gridTemplateColumns:"repeat(2,minmax(0,1fr))", background:"rgba(120,120,128,0.12)", borderRadius:9, padding:2, width:120, alignSelf:"center" }}>
+      {[["es","ES"],["en","EN"]].map(([l,label]) => (
+        <button key={l} type="button" onClick={()=>pick(l)} aria-pressed={lang===l}
+          style={{ height:30, border:"none", borderRadius:7, cursor:"pointer", fontSize:13, fontWeight:lang===l?600:500,
+            background:lang===l?SURF:"transparent", color:TEXT, boxShadow:lang===l?"0 1px 3px rgba(0,0,0,0.12)":"none" }}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Country name in the user's language (falls back to the list's own name)
+function countryName(c, lang) {
+  if (c.code === "OTHER") return lang==="es" ? "Otro" : "Other";
+  try { return new Intl.DisplayNames([lang], { type:"region" }).of(c.code) || c.name; } catch(e) { return c.name; }
 }
 
 // ─── ONBOARDING WIZARD ───────────────────────────────────────────────────────
@@ -908,11 +937,12 @@ function Login() {
   return (
     <div style={{ minHeight:"100vh", background:BG, display:"flex", alignItems:"center", justifyContent:"center", padding:20 }}>
       <div style={{ width:"100%", maxWidth:400, display:"flex", flexDirection:"column", gap:20 }}>
+        <LangSwitch/>
 
         <div style={{ textAlign:"center", display:"flex", flexDirection:"column", alignItems:"center", gap:8 }}>
           <img src="/knives-logo.png" alt="ChefCost" style={{ width:120, height:120, objectFit:"contain", display:"block" }}/>
           <div style={{ fontSize:20, fontWeight:800, letterSpacing:1, color:TEXT }}>CHEFCOST</div>
-          <div style={{ fontSize:10, fontWeight:600, letterSpacing:3, color:TEXT2, textTransform:"uppercase", marginTop:-6 }}>Food Cost Manager</div>
+          <div style={{ fontSize:10, fontWeight:600, letterSpacing:3, color:TEXT2, textTransform:"uppercase", marginTop:-6 }}>{lang==="es"?"Control de costos":"Food Cost Manager"}</div>
         </div>
 
         <div style={{ ...g.card, padding:24, display:"flex", flexDirection:"column", gap:14 }}>
@@ -928,16 +958,16 @@ function Login() {
           )}
 
           <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
-            <label style={g.lbl}>{lang==="es"?"Correo":"Email"}</label>
-            <input style={g.inp} type="email" placeholder="correo@ejemplo.com" value={email}
+            <label style={g.lbl} htmlFor="loginEmail">{lang==="es"?"Correo":"Email"}</label>
+            <input id="loginEmail" style={g.inp} type="email" autoComplete="email" placeholder={lang==="es"?"correo@ejemplo.com":"email@example.com"} value={email}
               onChange={e => { setEmail(e.target.value); setErr(""); }}
               onKeyDown={e => e.key === "Enter" && login()} />
           </div>
 
           <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
-            <label style={g.lbl}>{lang==="es"?"Contraseña":"Password"}</label>
+            <label style={g.lbl} htmlFor="loginPwd">{lang==="es"?"Contraseña":"Password"}</label>
             <div style={{ position:"relative" }}>
-              <input style={{ ...g.inp, paddingRight:48 }} type={show?"text":"password"} placeholder="••••••••" value={pwd}
+              <input id="loginPwd" style={{ ...g.inp, paddingRight:48 }} type={show?"text":"password"} autoComplete="current-password" placeholder="••••••••" value={pwd}
                 onChange={e => { setPwd(e.target.value); setErr(""); }}
                 onKeyDown={e => e.key === "Enter" && login()} />
               <button type="button" style={{ position:"absolute", right:2, top:"50%", transform:"translateY(-50%)", width:44, height:44, display:"flex", alignItems:"center", justifyContent:"center", background:"none", border:"none", color:TEXT2, cursor:"pointer", borderRadius:10 }}
@@ -959,9 +989,9 @@ function Login() {
         </div>
 
         <div style={{ textAlign:"center" }}>
-          <div style={{ fontSize:12, color:TEXT2, marginBottom:6 }}>New restaurant?</div>
+          <div style={{ fontSize:12, color:TEXT2, marginBottom:6 }}>{lang==="es"?"¿Restaurante nuevo?":"New restaurant?"}</div>
           <button style={{ ...g.btnS, fontSize:12, width:"100%", justifyContent:"center" }} onClick={()=>setShowReg(true)}>
-            <i className="ti ti-building-store"/>Create a free account
+            <i className="ti ti-building-store"/>{lang==="es"?"Crea una cuenta gratis":"Create a free account"}
           </button>
         </div>
       </div>
@@ -4301,39 +4331,75 @@ function Settings() {
   const MODS=[{id:"dashboard",icon:"ti-layout-dashboard",label:"Dashboard"},{id:"ingredients",icon:"ti-basket",label:t("totalIngredients",lang)},{id:"recipes",icon:"ti-book",label:t("tabIngredients",lang)==="Ingredients"?"Recipes":"Recetas"},{id:"invoices",icon:"ti-receipt",label:lang==="en"?"Invoices":"Facturas"},{id:"inventory",icon:"ti-box",label:lang==="en"?"Inventory":"Inventario"},{id:"wastelog",icon:"ti-trash",label:"Waste Log"}];
   return (
     <div style={{padding:24,display:"flex",flexDirection:"column",gap:16,maxWidth:680}}>
-      <div style={{display:"flex",gap:4,background:SURF2,borderRadius:10,padding:4,width:"fit-content"}}>
+      <div role="tablist" style={{display:"flex",gap:4,background:"rgba(120,120,128,0.12)",borderRadius:10,padding:4,width:"fit-content",maxWidth:"100%",overflowX:"auto"}}>
         {tabs.map(tb=>(
-          <button key={tb.id} style={{background:tab===tb.id?SURF:"transparent",color:tab===tb.id?TEXT:TEXT2,border:"none",borderRadius:8,padding:"8px 16px",fontSize:12,fontWeight:tab===tb.id?600:400,cursor:"pointer",display:"inline-flex",alignItems:"center",gap:6}} onClick={()=>setTab(tb.id)}>
+          <button key={tb.id} role="tab" aria-selected={tab===tb.id} style={{whiteSpace:"nowrap",flexShrink:0,background:tab===tb.id?SURF:"transparent",color:tab===tb.id?TEXT:TEXT2,border:"none",borderRadius:8,padding:"8px 16px",fontSize:12,fontWeight:tab===tb.id?600:400,cursor:"pointer",display:"inline-flex",alignItems:"center",gap:6}} onClick={()=>setTab(tb.id)}>
             <i className={`ti ${tb.icon}`}/>{tb.label}
           </button>
         ))}
       </div>
 
-      {tab==="account"&&<div style={{...g.card,padding:20,display:"flex",flexDirection:"column",gap:14}}>
-        <div style={{display:"flex",alignItems:"center",gap:14}}>
-          <div style={g.avt(ROLE_COLORS[currentUser.role]||TEXT2)}>{currentUser.avatar}</div>
+      {tab==="account"&&(()=>{
+        // iOS Settings style: profile card, grouped permission list, sign-out row
+        const ROLE_LABEL={admin:{es:"Administrador",en:"Administrator"},chef:{es:"Chef",en:"Chef"},employee:{es:"Empleado",en:"Employee"}};
+        const roleLbl=(ROLE_LABEL[currentUser.role]||{es:currentUser.role,en:currentUser.role})[lang==="es"?"es":"en"];
+        const TILE={dashboard:"#5856D6",ingredients:"#248A3D",recipes:"#C93400",invoices:"#0062CC",inventory:"#7F6545",wastelog:"#D70015",shopping:"#0E7C8C"};
+        const isAdmin=currentUser.role==="admin";
+        const secHead={fontSize:13,color:TEXT2,textTransform:"uppercase",letterSpacing:0.3,margin:"0 0 6px 16px"};
+        const group={background:SURF,borderRadius:12,overflow:"hidden",border:`1px solid ${BDR}`};
+        return (
+        <div style={{display:"flex",flexDirection:"column",gap:24,maxWidth:560,width:"100%"}}>
+          <div style={{...group,padding:"20px 16px",display:"flex",alignItems:"center",gap:16}}>
+            <div aria-hidden="true" style={{width:64,height:64,borderRadius:"50%",background:ACCENT,color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,fontWeight:600,flexShrink:0,letterSpacing:0.5}}>{currentUser.avatar}</div>
+            <div style={{minWidth:0,flex:1}}>
+              <div style={{fontSize:20,fontWeight:600,color:TEXT,lineHeight:1.2}}>{currentUser.name}</div>
+              <div style={{fontSize:14,color:TEXT2,marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{currentUser.email}</div>
+              <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:8}}>
+                <span style={{fontSize:12,fontWeight:600,color:ACCENT,background:"rgba(200,49,43,0.10)",padding:"3px 10px",borderRadius:99}}>{roleLbl}</span>
+                {restaurantName&&<span style={{fontSize:12,fontWeight:500,color:TEXT2,background:"rgba(120,120,128,0.12)",padding:"3px 10px",borderRadius:99,display:"inline-flex",alignItems:"center",gap:4}}><i className="ti ti-building-store" aria-hidden="true"/>{restaurantName}</span>}
+              </div>
+            </div>
+          </div>
+
           <div>
-            <div style={{fontSize:15,fontWeight:700}}>{currentUser.name}</div>
-            <div style={{fontSize:12,color:TEXT2}}>{currentUser.email}</div>
-            <span style={{fontSize:10,background:`${ROLE_COLORS[currentUser.role]}22`,color:ROLE_COLORS[currentUser.role],padding:"2px 8px",borderRadius:99,fontWeight:700,display:"inline-block",marginTop:4}}>{currentUser.role}</span>
+            <h2 style={{...secHead,fontWeight:400}}>{lang==="en"?"Permissions":"Permisos"}</h2>
+            <div style={group}>
+              {MODS.map((mod,idx)=>{
+                const perm=isAdmin?"edit":currentUser.permissions[mod.id];
+                const nav=NAV.find(n=>n.id===mod.id);
+                const label=nav?(lang==="es"?nav.es:nav.en):mod.label;
+                const val=perm==="edit"?t("viewEdit",lang):perm==="view"?t("viewOnly",lang):t("noAccess",lang);
+                return (
+                  <div key={mod.id} style={{position:"relative",display:"flex",alignItems:"center",gap:12,minHeight:48,padding:"0 16px"}}>
+                    {idx>0&&<span aria-hidden="true" style={{position:"absolute",left:58,right:0,top:0,height:1,background:BDR}}/>}
+                    <span aria-hidden="true" style={{width:30,height:30,borderRadius:7,background:TILE[mod.id]||TEXT2,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+                      <i className={`ti ${mod.icon}`} style={{color:"#fff",fontSize:17}}/>
+                    </span>
+                    <span style={{flex:1,fontSize:15,color:TEXT}}>{label}</span>
+                    <span style={{fontSize:15,color:perm?TEXT2:"#8A8A8E",whiteSpace:"nowrap",display:"inline-flex",alignItems:"center",gap:6}}>
+                      {perm==="edit"&&<i className="ti ti-pencil" aria-hidden="true" style={{fontSize:15}}/>}
+                      {perm==="view"&&<i className="ti ti-eye" aria-hidden="true" style={{fontSize:15}}/>}
+                      {!perm&&<i className="ti ti-lock" aria-hidden="true" style={{fontSize:15}}/>}
+                      {val}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <p style={{fontSize:13,color:TEXT2,margin:"8px 16px 0",lineHeight:1.4}}>
+              {isAdmin ? t("adminFullAccess",lang)
+                : (lang==="en"?"Your administrator manages these permissions.":"Tu administrador maneja estos permisos.")}
+            </p>
+          </div>
+
+          <div style={group}>
+            <button onClick={()=>setUser(null)} style={{width:"100%",minHeight:48,background:"none",border:"none",cursor:"pointer",fontSize:15,fontWeight:500,color:FC_ERR,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
+              <i className="ti ti-logout" aria-hidden="true"/>{t("signOut",lang)}
+            </button>
           </div>
         </div>
-        <div style={{borderTop:`1px solid ${BDR}`,paddingTop:14}}>
-          <div style={{fontSize:11,color:TEXT2,fontWeight:600,textTransform:"uppercase",letterSpacing:0.5,marginBottom:10}}>{lang==="en"?"Permissions":"Permisos"}</div>
-          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:8}}>
-            {MODS.map(mod=>{
-              const perm=currentUser.role==="admin"?"edit":currentUser.permissions[mod.id];
-              return (
-                <div key={mod.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"6px 10px",background:SURF2,borderRadius:8,fontSize:11}}>
-                  <div style={{display:"flex",alignItems:"center",gap:6}}><i className={`ti ${mod.icon}`} style={{color:TEXT2}}/>{mod.label}</div>
-                  <span style={{fontSize:10,color:perm==="edit"?ACCENT:perm==="view"?"#378ADD":TEXT2,fontWeight:600}}>{perm==="edit"?t("viewEdit",lang):perm==="view"?t("viewOnly",lang):t("noAccess",lang)}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-        <button style={{...g.btnD,width:"fit-content"}} onClick={()=>setUser(null)}><i className="ti ti-logout"/>{t("signOut",lang)}</button>
-      </div>}
+        );
+      })()}
 
 
       {tab==="language"&&<div style={{display:"flex",flexDirection:"column",gap:14}}>
@@ -4360,7 +4426,7 @@ function Settings() {
                 const rid=currentUser?.restaurant_id;
                 await supabase.from("app_settings").update({currency:c.currency,unit_system:c.unitSystem}).eq("restaurant_id",rid);
               }}>
-                {COUNTRIES.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}
+                {COUNTRIES.map(c=><option key={c.code} value={c.code}>{countryName(c, lang)}</option>)}
               </select>
             </div>
             <div style={{display:"flex",gap:10}}>
@@ -4897,7 +4963,10 @@ export default function App() {
   const [ingredients, setIngredients] = useState([]);
   const [recipes,     setRecipes]     = useState([]);
   const [invoices,    setInvoices]    = useState([]);
-  const [lang,        setLang]        = useState("en");
+  const [lang,        setLang]        = useState(() => {
+    try { const saved = localStorage.getItem("chefcost_lang"); if (saved === "es" || saved === "en") return saved; } catch(e) {}
+    return (navigator.language || "").toLowerCase().startsWith("es") ? "es" : "en";
+  });
   const [currency,    setCurrency]    = useState("$");
   const [unitSystem,  setUnitSystem]  = useState("imperial");
   const [mainSupplier, setMainSupplier] = useState("Restaurant Depot");
