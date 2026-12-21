@@ -5,9 +5,9 @@
 }
 
 body {
-  background-color: #F3F3F3;
-  color: #1B1B1B;
-  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  background-color: #F2F2F7;
+  color: #1C1C1E;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overscroll-behavior: none;

@@ -12,12 +12,12 @@ const LOGO_URL = "https://i.ibb.co/848yS9KQ/CC-removebg-preview.png";
 const ICON_URL = "https://i.ibb.co/4RDLtvDb/Small-CC.png";
 const ACCENT  = "#C8312B";
 const ACCENT2 = "#A8261F";
-const BG      = "#F3F3F3";
+const BG      = "#F2F2F7";
 const SURF    = "#FFFFFF";
-const SURF2   = "#F9F9F9";
-const BDR     = "#E5E5E5";
-const TEXT    = "#1B1B1B";
-const TEXT2   = "#5F5F5F";
+const SURF2   = "#F2F2F7";
+const BDR     = "#E5E5EA";
+const TEXT    = "#1C1C1E";
+const TEXT2   = "#6C6C70";
 const WARN_BG = "#FFF4CE";
 const WARN_BDR= "#F1E2A9";
 const WARN_ICO= "#9D5D00";
@@ -364,19 +364,19 @@ function mType(p)  { return p >= 65 ? "ok"   : p >= 45 ? "warn"    : "err";     
 
 // ─── shared styles ──────────────────────────────────────────────────────────
 const g = {
-  card:  { background:SURF,  border:`1px solid ${BDR}`, borderRadius:8, overflow:"hidden" },
+  card:  { background:SURF,  border:`1px solid ${BDR}`, borderRadius:12, overflow:"hidden" },
   th:    { padding:"8px 12px", textAlign:"left", fontSize:10, fontWeight:600, color:TEXT2, borderBottom:`1px solid ${BDR}`, background:SURF2, letterSpacing:0.5, textTransform:"uppercase", whiteSpace:"nowrap" },
   td:    { padding:"9px 12px", color:TEXT, borderBottom:`1px solid ${BDR}`, verticalAlign:"middle", fontSize:12 },
-  inp:   { background:"#FBFBFB", border:`1px solid ${BDR}`, borderBottom:`2px solid #8A8A8A`, borderRadius:4, padding:"8px 10px", color:TEXT, fontSize:13, outline:"none", width:"100%", fontFamily:"'Segoe UI Variable','Segoe UI',system-ui,sans-serif" },
-  sel:   { background:"#FBFBFB", border:`1px solid ${BDR}`, borderBottom:`2px solid #8A8A8A`, borderRadius:4, padding:"8px 8px",  color:TEXT, fontSize:13, outline:"none", fontFamily:"'Segoe UI Variable','Segoe UI',system-ui,sans-serif" },
-  btnP:  { background:ACCENT, color:"#fff", border:"none", borderRadius:5, padding:"9px 18px", fontSize:13, fontWeight:600, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:6, minHeight:44 },
-  btnS:  { background:"transparent", color:TEXT2, border:`1px solid ${BDR}`, borderRadius:5, padding:"9px 18px", fontSize:13, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:6, minHeight:44 },
-  btnI:  { background:SURF2, color:TEXT, border:`1px solid ${BDR}`, borderRadius:5, padding:"6px 12px", fontSize:12, fontWeight:500, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:5, minHeight:36 },
-  btnD:  { background:"rgba(200,49,43,0.06)", color:ACCENT, border:`1px solid rgba(200,49,43,0.2)`, borderRadius:5, padding:"6px 12px", fontSize:12, fontWeight:500, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:5, minHeight:36 },
+  inp:   { background:SURF, border:"1px solid #D1D1D6", borderRadius:10, padding:"9px 12px", color:TEXT, fontSize:window.innerWidth<768?16:13, outline:"none", width:"100%", fontFamily:"-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif" },
+  sel:   { background:SURF, border:"1px solid #D1D1D6", borderRadius:10, padding:"9px 10px", color:TEXT, fontSize:window.innerWidth<768?16:13, outline:"none", fontFamily:"-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif" },
+  btnP:  { background:ACCENT, color:"#fff", border:"none", borderRadius:999, padding:"9px 18px", fontSize:13, fontWeight:600, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:6, minHeight:44 },
+  btnS:  { background:"rgba(120,120,128,0.12)", color:TEXT, border:"none", borderRadius:999, padding:"9px 18px", fontSize:13, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:6, minHeight:44 },
+  btnI:  { background:"rgba(120,120,128,0.12)", color:TEXT, border:"none", borderRadius:8, padding:"6px 12px", fontSize:12, fontWeight:500, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:5, minHeight:36 },
+  btnD:  { background:"rgba(200,49,43,0.10)", color:ACCENT, border:"none", borderRadius:8, padding:"6px 12px", fontSize:12, fontWeight:500, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:5, minHeight:36 },
   badge: (t) => { const m={ok:{bg:"rgba(15,123,15,0.1)",c:FC_OK},warn:{bg:"rgba(157,93,0,0.1)",c:FC_WARN},err:{bg:"rgba(196,43,28,0.1)",c:FC_ERR},info:{bg:"rgba(55,138,221,0.1)",c:"#378ADD"},gray:{bg:SURF2,c:TEXT2}}; const v=m[t]||m.gray; return {display:"inline-flex",alignItems:"center",gap:4,background:v.bg,color:v.c,fontSize:10,padding:"2px 8px",borderRadius:99,fontWeight:600,whiteSpace:"nowrap"}; },
   catH:  (c) => ({ display:"flex",alignItems:"center",gap:8,padding:"9px 14px",background:`${c}11`,borderBottom:`1px solid ${BDR}`,fontSize:11,fontWeight:700,color:c,letterSpacing:0.5,textTransform:"uppercase" }),
   modal: { position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",display:"flex",alignItems:window.innerWidth<768?"flex-end":"center",justifyContent:"center",zIndex:999,padding:window.innerWidth<768?0:16 },
-  mbox:  { background:SURF,border:`1px solid ${BDR}`,borderRadius:window.innerWidth<768?"12px 12px 0 0":"10px",padding:window.innerWidth<768?20:24,width:window.innerWidth<768?"100%":560,maxWidth:"100vw",maxHeight:window.innerWidth<768?"92vh":"92vh",overflowY:"auto",display:"flex",flexDirection:"column",gap:14,boxShadow:"0 8px 32px rgba(0,0,0,0.12)" },
+  mbox:  { background:SURF,border:`1px solid ${BDR}`,borderRadius:window.innerWidth<768?"14px 14px 0 0":"14px",padding:window.innerWidth<768?20:24,width:window.innerWidth<768?"100%":560,maxWidth:"100vw",maxHeight:window.innerWidth<768?"92vh":"92vh",overflowY:"auto",display:"flex",flexDirection:"column",gap:14,boxShadow:"0 8px 32px rgba(0,0,0,0.12)" },
   lbl:   { fontSize:12, color:TEXT2, fontWeight:500 },
   avt:   (c) => ({ width:34,height:34,borderRadius:"50%",background:`${c}18`,border:`1.5px solid ${c}44`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,color:c,flexShrink:0 }),
   pp:    (up,same) => ({ display:"inline-flex",alignItems:"center",gap:3,fontSize:10,padding:"2px 7px",borderRadius:99,fontWeight:600,background:same?SURF2:up?"rgba(196,43,28,0.08)":"rgba(15,123,15,0.08)",color:same?TEXT2:up?FC_ERR:FC_OK }),
@@ -2107,7 +2107,7 @@ function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", sho
   const closeBtn = document.createElement("button");
   closeBtn.textContent = lang==="en"?"✕ Close preview":"✕ Cerrar vista previa";
   closeBtn.id = "__recipe_print_close";
-  closeBtn.style.cssText = "position:fixed;top:16px;right:16px;background:#fff;color:#C8312B;border:1px solid #C8312B;border-radius:6px;padding:10px 16px;font-size:13px;cursor:pointer;z-index:100000;font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif;font-weight:600;";
+  closeBtn.style.cssText = "position:fixed;top:16px;right:16px;background:#fff;color:#C8312B;border:1px solid #C8312B;border-radius:6px;padding:10px 16px;font-size:13px;cursor:pointer;z-index:100000;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif;font-weight:600;";
   closeBtn.onclick = () => { container.remove(); document.title = origTitle; };
   container.appendChild(closeBtn);
 
@@ -2633,8 +2633,8 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
                   <div key={step.id} style={{display:"flex",gap:8,alignItems:"flex-start",padding:"8px 14px",borderBottom:`1px solid ${BDR}`}}>
                     <div style={{width:22,height:22,borderRadius:"50%",background:`${stage.color}22`,color:stage.color,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,flexShrink:0,marginTop:4}}>{i+1}</div>
                     <div style={{flex:1,display:"flex",flexDirection:"column",gap:5}}>
-                      <textarea style={{background:"#FBFBFB",border:`1px solid ${BDR}`,borderRadius:6,padding:"7px 10px",color:TEXT,fontSize:12,outline:"none",fontFamily:"inherit",resize:"vertical",minHeight:34}} placeholder={t("stepEsPlaceholder",lang)} value={step.text} onChange={e=>upStep(step.id,"text",e.target.value)}/>
-                      <textarea style={{background:"#FBFBFB",border:`1px solid ${BDR}`,borderRadius:6,padding:"7px 10px",color:TEXT2,fontSize:12,outline:"none",fontFamily:"inherit",resize:"vertical",minHeight:34}} placeholder={t("stepEnPlaceholder",lang)} value={step.text_en||""} onChange={e=>upStep(step.id,"text_en",e.target.value)}/>
+                      <textarea style={{background:SURF,border:"1px solid #D1D1D6",borderRadius:10,padding:"7px 10px",color:TEXT,fontSize:12,outline:"none",fontFamily:"inherit",resize:"vertical",minHeight:34}} placeholder={t("stepEsPlaceholder",lang)} value={step.text} onChange={e=>upStep(step.id,"text",e.target.value)}/>
+                      <textarea style={{background:SURF,border:"1px solid #D1D1D6",borderRadius:10,padding:"7px 10px",color:TEXT2,fontSize:12,outline:"none",fontFamily:"inherit",resize:"vertical",minHeight:34}} placeholder={t("stepEnPlaceholder",lang)} value={step.text_en||""} onChange={e=>upStep(step.id,"text_en",e.target.value)}/>
                     </div>
                     <input style={{...g.inp,width:70,flexShrink:0}} placeholder="min" value={step.time} onChange={e=>upStep(step.id,"time",e.target.value)}/>
                     <button style={{...g.btnD,padding:"6px 9px",flexShrink:0}} onClick={()=>rmStep(step.id)}><i className="ti ti-trash"/></button>
@@ -4697,15 +4697,15 @@ function MobileBottomNav({ page, setPage, lang, pendingShopping }) {
       {/* More drawer */}
       {showMore && (
         <div style={{ position:"fixed", inset:0, zIndex:99 }} onClick={()=>setShowMore(false)}>
-          <div style={{ position:"fixed", bottom:56, left:0, right:0, background:SURF, borderTop:`1px solid ${BDR}`, padding:"8px 0", boxShadow:"0 -4px 20px rgba(0,0,0,0.1)", zIndex:100 }}
+          <div style={{ position:"fixed", bottom:"calc(64px + env(safe-area-inset-bottom))", left:8, right:8, background:SURF, borderRadius:14, overflow:"hidden", padding:"4px 0", boxShadow:"0 8px 30px rgba(0,0,0,0.15)", zIndex:100 }}
             onClick={e=>e.stopPropagation()}>
             {MORE_ITEMS.map(item=>{
               const active = page===item.id;
               return (
-                <div key={item.id} style={{ display:"flex", alignItems:"center", gap:14, padding:"13px 20px", cursor:"pointer", background:active?"#F8E1DF":"transparent" }}
+                <div key={item.id} style={{ display:"flex", alignItems:"center", gap:14, padding:"0 18px", minHeight:48, cursor:"pointer", background:active?"rgba(200,49,43,0.08)":"transparent" }}
                   onClick={()=>navTo(item.id)}>
-                  <i className={`ti ${item.icon}`} style={{ fontSize:18, color:active?ACCENT:TEXT2 }}/>
-                  <span style={{ fontSize:14, color:active?ACCENT:TEXT, fontWeight:active?600:400 }}>{lang==="es"?item.es:item.en}</span>
+                  <i className={`ti ${item.icon}`} style={{ fontSize:20, color:ACCENT }}/>
+                  <span style={{ fontSize:16, color:active?ACCENT:TEXT, fontWeight:active?600:400 }}>{lang==="es"?item.es:item.en}</span>
                   {item.id==="shopping"&&pendingShopping>0&&<span style={{marginLeft:"auto",background:ACCENT,color:"#fff",fontSize:10,fontWeight:700,borderRadius:99,minWidth:18,height:18,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 5px"}}>{pendingShopping}</span>}
                 </div>
               );
@@ -4714,16 +4714,16 @@ function MobileBottomNav({ page, setPage, lang, pendingShopping }) {
         </div>
       )}
       {/* Bottom bar */}
-      <div style={{ position:"fixed", bottom:0, left:0, right:0, background:SURF, borderTop:`1px solid ${BDR}`, display:"flex", zIndex:100, paddingBottom:"env(safe-area-inset-bottom)", height:56 }}>
+      <div style={{ position:"fixed", bottom:0, left:0, right:0, background:"rgba(249,249,249,0.94)", backdropFilter:"saturate(180%) blur(20px)", WebkitBackdropFilter:"saturate(180%) blur(20px)", borderTop:"1px solid #D8D8DC", display:"flex", zIndex:100, paddingBottom:"env(safe-area-inset-bottom)", boxSizing:"content-box", height:56 }}>
         {MOBILE_NAV_ITEMS.map(item=>{
           const isMore = item.id==="__more__";
           const active = isMore ? (showMore||isMorePage) : page===item.id;
           return (
-            <div key={item.id} style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:"6px 2px", cursor:"pointer", background:active?"#F8E1DF":"transparent", position:"relative" }}
+            <div key={item.id} style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:"6px 2px", cursor:"pointer", background:"transparent", position:"relative" }}
               onClick={()=>{ if(isMore){ setShowMore(v=>!v); } else { setPage(item.id); setShowMore(false); } }}>
-              <i className={`ti ${item.icon}`} style={{ fontSize:19, color:active?ACCENT:TEXT2, marginBottom:2 }}/>
+              <i className={`ti ${item.icon}`} style={{ fontSize:24, color:active?ACCENT:TEXT2, marginBottom:1 }}/>
               {item.id==="shopping"&&pendingShopping>0&&<span style={{position:"absolute",top:4,right:"calc(50% - 14px)",background:ACCENT,color:"#fff",fontSize:9,fontWeight:700,borderRadius:99,minWidth:16,height:16,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 4px"}}>{pendingShopping}</span>}
-              <span style={{ fontSize:9, fontWeight:active?600:400, color:active?ACCENT:TEXT2, textAlign:"center", lineHeight:1.2 }}>{lang==="es"?item.es:item.en}</span>
+              <span style={{ fontSize:10, fontWeight:active?600:500, color:active?ACCENT:TEXT2, textAlign:"center", lineHeight:1.2 }}>{lang==="es"?item.es:item.en}</span>
             </div>
           );
         })}
@@ -4850,7 +4850,7 @@ export default function App() {
 
   if (dbLoading) {
     return (
-      <div style={{ minHeight:"100vh", background:BG, color:TEXT, display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"'Segoe UI Variable','Segoe UI',system-ui,sans-serif" }}>
+      <div style={{ minHeight:"100vh", background:BG, color:TEXT, display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif" }}>
         <div style={{ textAlign:"center" }}>
           <div style={{ width:32, height:32, border:`3px solid ${BDR}`, borderTop:`3px solid ${ACCENT}`, borderRadius:"50%", animation:"spin 0.8s linear infinite", margin:"0 auto 14px" }}/>
           <div style={{ fontSize:13, color:TEXT2 }}>Conectando con la base de datos...</div>
@@ -4862,7 +4862,7 @@ export default function App() {
 
   if (dbError) {
     return (
-      <div style={{ minHeight:"100vh", background:BG, color:TEXT, display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"'Segoe UI Variable','Segoe UI',system-ui,sans-serif", padding:20 }}>
+      <div style={{ minHeight:"100vh", background:BG, color:TEXT, display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif", padding:20 }}>
         <div style={{ textAlign:"center", maxWidth:400 }}>
           <i className="ti ti-alert-triangle" style={{ fontSize:36, color:"#E24B4A", display:"block", marginBottom:12 }}/>
           <div style={{ fontSize:14, fontWeight:700, marginBottom:6 }}>Error de conexión con la base de datos</div>
@@ -4875,18 +4875,18 @@ export default function App() {
   return (
     <AppCtx.Provider value={ctx}>
       <ToastProvider>
-      <div style={{ minHeight:"100vh", background:BG, color:TEXT, fontFamily:"'Segoe UI Variable','Segoe UI',system-ui,sans-serif" }}>
+      <div style={{ minHeight:"100vh", background:BG, color:TEXT, fontFamily:"-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif" }}>
         <style>{`
           @keyframes spin { to { transform:rotate(360deg); } }
           * { box-sizing:border-box; margin:0; padding:0; }
-          body { background:${BG}; font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif; }
-          input:focus, select:focus, textarea:focus { outline:none; border-color:#8A8A8A !important; border-bottom-color:${ACCENT} !important; }
+          body { background:${BG}; font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif; }
+          input:focus, select:focus, textarea:focus { outline:none; border-color:${ACCENT} !important; box-shadow:0 0 0 3px rgba(200,49,43,0.15); }
           button:hover { opacity:0.88; }
           ::-webkit-scrollbar { width:5px; height:5px; }
           ::-webkit-scrollbar-track { background:transparent; }
           ::-webkit-scrollbar-thumb { background:${BDR}; border-radius:99px; }
           ::-webkit-scrollbar-thumb:hover { background:#C0C0C0; }
-          .mobile-card { background:${SURF}; border:1px solid ${BDR}; border-radius:8px; padding:12px 14px; margin-bottom:8px; }
+          .mobile-card { background:${SURF}; border:1px solid ${BDR}; border-radius:12px; padding:12px 14px; margin-bottom:8px; }
           .mobile-row { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
           .mobile-label { font-size:11px; color:${TEXT2}; }
           .mobile-value { font-size:13px; color:${TEXT}; font-weight:500; }
@@ -4898,7 +4898,7 @@ export default function App() {
           <div style={{ display:"flex", minHeight:"100vh", flexDirection:isMobile?"column":"row" }}>
 
             {/* DESKTOP Sidebar */}
-            {!isMobile && <div style={{ width:232, background:SURF, borderRight:`1px solid ${BDR}`, display:"flex", flexDirection:"column", flexShrink:0, position:"sticky", top:0, height:"100vh", overflowY:"auto" }}>
+            {!isMobile && <div style={{ width:240, background:"#F7F7FA", borderRight:`1px solid ${BDR}`, display:"flex", flexDirection:"column", flexShrink:0, position:"sticky", top:0, height:"100vh", overflowY:"auto" }}>
               {/* Logo area */}
               <div style={{ display:"flex", alignItems:"center", gap:10, padding:"14px 16px", borderBottom:`1px solid ${BDR}` }}>
                 <div style={{ width:36, height:36, flexShrink:0 }}>
@@ -4910,16 +4910,16 @@ export default function App() {
                 </div>
               </div>
               {/* Nav items */}
-              <div style={{ padding:"6px 0", flex:1 }}>
+              <div style={{ padding:"8px 10px", flex:1, display:"flex", flexDirection:"column", gap:2 }}>
                 {visibleNav.map(item => {
                   const active = page===item.id;
                   return (
                     <div key={item.id}
-                      style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 16px", fontSize:13, color:active?TEXT:TEXT2, cursor:"pointer", borderLeft:`3px solid ${active?ACCENT:"transparent"}`, background:active?"#F3F3F3":"transparent", position:"relative", transition:"background 0.1s" }}
+                      style={{ display:"flex", alignItems:"center", gap:12, padding:"0 12px", minHeight:40, borderRadius:10, fontSize:14, color:active?"#fff":TEXT, fontWeight:active?600:400, cursor:"pointer", background:active?ACCENT:"transparent", position:"relative", transition:"background 0.1s" }}
                       onClick={() => setPage(item.id)}>
-                      <i className={`ti ${item.icon}`} style={{ fontSize:16, color:active?ACCENT:TEXT2 }}/>
+                      <i className={`ti ${item.icon}`} style={{ fontSize:18, color:active?"#fff":ACCENT }}/>
                       {lang==="es" ? item.es : item.en}
-                      {item.id==="shopping"&&pendingShopping>0&&<span style={{marginLeft:"auto",background:ACCENT,color:"#fff",fontSize:9,fontWeight:700,borderRadius:99,minWidth:16,height:16,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 4px"}}>{pendingShopping}</span>}
+                      {item.id==="shopping"&&pendingShopping>0&&<span style={{marginLeft:"auto",background:active?"#fff":ACCENT,color:active?ACCENT:"#fff",fontSize:9,fontWeight:700,borderRadius:99,minWidth:16,height:16,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 4px"}}>{pendingShopping}</span>}
                     </div>
                   );
                 })}
@@ -4937,13 +4937,13 @@ export default function App() {
             {/* Main content */}
             <div style={{ flex:1, display:"flex", flexDirection:"column", minWidth:0, paddingBottom:isMobile?70:0 }}>
               {/* Header */}
-              <div style={{ padding:isMobile?"10px 16px":"11px 22px", borderBottom:`1px solid ${BDR}`, display:"flex", alignItems:"center", gap:12, background:SURF, position:"sticky", top:0, zIndex:10 }}>
+              <div style={{ padding:isMobile?"10px 16px":"11px 22px", borderBottom:`1px solid ${BDR}`, display:"flex", alignItems:"center", gap:12, background:"rgba(249,249,249,0.94)", backdropFilter:"saturate(180%) blur(20px)", WebkitBackdropFilter:"saturate(180%) blur(20px)", position:"sticky", top:0, zIndex:10 }}>
                 {isMobile&&(
                   <div style={{ width:30, height:30, flexShrink:0 }}>
                     <img src="/knives-logo.png" alt="CC" style={{ width:"100%", height:"100%", objectFit:"contain" }}/>
                   </div>
                 )}
-                <span style={{ fontSize:isMobile?14:15, fontWeight:600, color:TEXT, flex:1 }}>
+                <span style={{ fontSize:17, fontWeight:600, color:TEXT, flex:1 }}>
                   {page==="settings" ? (lang==="es"?"Configuración":"Settings") : visibleNav.find(n=>n.id===page)?.[lang==="es"?"es":"en"] || ""}
                 </span>
                 <div style={{ display:"flex", alignItems:"center", gap:8 }}>
