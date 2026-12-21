@@ -4832,8 +4832,11 @@ export default function App() {
         setDbLoading(false);
       }
     }
+    setDbLoading(true);
+    setDbError(null);
     loadAll();
-  }, []);
+  // Re-run when someone logs in (or switches restaurant), not only on first page load.
+  }, [currentUser?.restaurant_id]);
 
   function completeOnboarding() {
     try { localStorage.setItem("chefcost_ob_" + (currentUser?.restaurant_id||""), "1"); } catch(e) {}
