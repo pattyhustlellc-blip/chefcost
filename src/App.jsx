@@ -3176,6 +3176,47 @@ function Invoices() {
 }
 
 
+// Next inventory date (app_settings.inventory_date). The Dashboard shows a countdown banner from it.
+function InventoryDateCard() {
+  const { inventoryDate, setInventoryDate, currentUser, lang } = useApp();
+  const es = lang === "es";
+  const canEditInv = currentUser?.role === "admin" || currentUser?.permissions?.inventory === "edit";
+  async function save(val) {
+    setInventoryDate(val);
+    const rid = currentUser?.restaurant_id;
+    const { error } = await supabase.from("app_settings").update({ inventory_date: val || null }).eq("restaurant_id", rid);
+    if (error) console.error("Error guardando fecha de inventario:", error.message);
+  }
+  let status, color = TEXT2;
+  if (inventoryDate) {
+    const today = new Date(); today.setHours(0,0,0,0);
+    const days = Math.round((new Date(inventoryDate + "T00:00:00") - today) / 86400000);
+    if (days < 0)       { status = es ? "Esta fecha ya pasó. Programa la próxima." : "This date has passed. Set the next one."; color = FC_ERR; }
+    else if (days === 0){ status = es ? "Hoy toca inventario." : "Inventory count is today."; color = ACCENT; }
+    else                { status = es ? `Faltan ${days} día${days===1?"":"s"}.` : `In ${days} day${days===1?"":"s"}.`; color = days <= 3 ? FC_WARN : TEXT2; }
+  } else {
+    status = es ? "Elige una fecha y el Dashboard te mostrará cuántos días faltan." : "Pick a date and the Dashboard will count down to it.";
+  }
+  return (
+    <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", gap:12, flexWrap:"wrap" }}>
+      <span aria-hidden="true" style={{ width:36, height:36, borderRadius:8, background:"rgba(200,49,43,0.10)", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
+        <i className="ti ti-calendar-event" style={{ color:ACCENT, fontSize:20 }}/>
+      </span>
+      <div style={{ flex:"1 1 200px", minWidth:0 }}>
+        <label htmlFor="invDate" style={{ fontSize:15, fontWeight:600, color:TEXT, display:"block" }}>{es ? "Próximo inventario" : "Next inventory count"}</label>
+        <div role="status" style={{ fontSize:13, color, lineHeight:1.4 }}>{status}</div>
+      </div>
+      <div style={{ display:"flex", alignItems:"center", gap:6 }}>
+        <input id="invDate" type="date" disabled={!canEditInv} style={{ ...g.inp, width:"auto", minWidth:150 }} value={inventoryDate || ""} onChange={e=>save(e.target.value)}/>
+        {inventoryDate && canEditInv && (
+          <button type="button" style={{ ...g.btnI, width:36, height:36, padding:0, justifyContent:"center" }} onClick={()=>save("")}
+            aria-label={es ? "Quitar fecha" : "Clear date"} title={es ? "Quitar fecha" : "Clear date"}><i className="ti ti-x" style={{ fontSize:16 }}/></button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Inventory() {
   const { ingredients, setIngredients, lang, currency, currentUser } = useApp();
   const [mode,setMode]=useState("view");
@@ -3252,6 +3293,7 @@ function Inventory() {
   }
   return (
     <div style={{padding:20,display:"flex",flexDirection:"column",gap:16}}>
+      {mode!=="counting"&&<InventoryDateCard/>}
       <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
         {mode==="view"&&<><span style={{flex:1,fontSize:13,color:TEXT2}}>{saved?t("lastCountSaved",lang):t("noInventoryYet",lang)}</span><button style={g.btnP} onClick={start}><i className="ti ti-clipboard-list"/>{t("startCount",lang)}</button></>}
         {mode==="counting"&&<><span style={{flex:1,fontSize:13,color:ACCENT,fontWeight:600}}><i className="ti ti-clipboard-list" style={{marginRight:6}}/>{t("countInProgress",lang)}</span><button style={g.btnP} onClick={save}><i className="ti ti-device-floppy"/>{t("save",lang)}</button><button style={g.btnS} onClick={()=>{setCounts({});setMode("view");}}>{t("cancel",lang)}</button></>}
@@ -4309,24 +4351,26 @@ function Settings() {
   }
   const tabs=[
     {id:"account",   label:t("myAccount",lang), icon:"ti-user"},
-    {id:"inventory", label:lang==="en"?"Inventory":"Inventario", icon:"ti-box"},
     {id:"language",  label:lang==="es"?"Idioma":"Language",      icon:"ti-language"},
     ...(currentUser.role==="admin"?[{id:"users",label:t("users",lang),icon:"ti-users"}]:[]),
     ...(currentUser.role==="admin"?[{id:"billing",label:lang==="en"?"Billing":"Suscripción",icon:"ti-credit-card"}]:[]),
   ];
   const atUserLimit = (plan==="trial"||plan==="starter") && users.length >= 3;
+  // iOS grouped-list styles shared by the Settings tabs
+  const SEC  = {fontSize:13,fontWeight:400,color:TEXT2,textTransform:"uppercase",letterSpacing:0.3,margin:"0 0 6px 16px"};
+  const GRP  = {background:SURF,borderRadius:12,overflow:"hidden",border:`1px solid ${BDR}`};
+  const ROW  = {position:"relative",display:"flex",alignItems:"center",gap:12,minHeight:48,padding:"0 16px"};
+  const FOOT = {fontSize:13,color:TEXT2,margin:"8px 16px 0",lineHeight:1.45};
+  const PAGE = {display:"flex",flexDirection:"column",gap:24,maxWidth:560,width:"100%"};
+  const sep  = (left) => <span aria-hidden="true" style={{position:"absolute",left,right:0,top:0,height:1,background:BDR}}/>;
+  const tile = (icon,bg) => <span aria-hidden="true" style={{width:30,height:30,borderRadius:7,background:bg,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><i className={`ti ${icon}`} style={{color:"#fff",fontSize:17}}/></span>;
+  const iconBtn = {width:36,height:36,padding:0,justifyContent:"center",flexShrink:0};
   const suppliers=[...new Set(ingredients.map(i=>i.supplier).filter(Boolean))];
   async function updateMainSupplier(val){
     setMainSupplier(val);
     const rid = currentUser?.restaurant_id;
     const { error } = await supabase.from("app_settings").update({ main_supplier: val }).eq("restaurant_id", rid);
     if (error) console.error("Error guardando proveedor principal:", error.message);
-  }
-  async function saveInventoryDate(val){
-    setInventoryDate(val);
-    const rid = currentUser?.restaurant_id;
-    const { error } = await supabase.from("app_settings").update({ inventory_date: val||null }).eq("restaurant_id", rid);
-    if (error) console.error("Error guardando fecha de inventario:", error.message);
   }
   const MODS=[{id:"dashboard",icon:"ti-layout-dashboard",label:"Dashboard"},{id:"ingredients",icon:"ti-basket",label:t("totalIngredients",lang)},{id:"recipes",icon:"ti-book",label:t("tabIngredients",lang)==="Ingredients"?"Recipes":"Recetas"},{id:"invoices",icon:"ti-receipt",label:lang==="en"?"Invoices":"Facturas"},{id:"inventory",icon:"ti-box",label:lang==="en"?"Inventory":"Inventario"},{id:"wastelog",icon:"ti-trash",label:"Waste Log"}];
   return (
@@ -4402,312 +4446,263 @@ function Settings() {
       })()}
 
 
-      {tab==="language"&&<div style={{display:"flex",flexDirection:"column",gap:14}}>
-        <div style={{...g.card,padding:20,display:"flex",flexDirection:"column",gap:12}}>
-          <div style={{fontSize:13,fontWeight:600}}>{lang==="es"?"Idioma de la app":"App language"}</div>
-          <div style={{display:"flex",gap:10}}>
-            {["es","en"].map(l=>(
-              <button key={l} style={{flex:1,padding:14,borderRadius:10,border:`2px solid ${lang===l?ACCENT:BDR}`,background:lang===l?"rgba(200,49,43,0.05)":SURF2,color:lang===l?ACCENT:TEXT2,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:6,fontWeight:lang===l?700:400,fontSize:12}} onClick={async()=>{setLang(l);const rid=currentUser?.restaurant_id;const{error}=await supabase.from("app_settings").update({lang:l}).eq("restaurant_id",rid);if(error)console.error("Error guardando idioma:",error.message);}}>
-                <i className="ti ti-language" style={{fontSize:24,color:lang===l?ACCENT:TEXT2}}/>
-                {l==="es"?"Español":"English"}
-                {lang===l&&<span style={{fontSize:10}}>✓ {lang==="en"?"Active":"Activo"}</span>}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div style={{...g.card,padding:20,display:"flex",flexDirection:"column",gap:14}}>
-          <div style={{fontSize:13,fontWeight:600}}>{lang==="en"?"Currency & Units":"Moneda y Unidades"}</div>
-          <div style={{display:"flex",flexDirection:"column",gap:10}}>
-            <div style={{display:"flex",flexDirection:"column",gap:4}}>
-              <label style={g.lbl}>{lang==="en"?"Country / Region":"País / Región"}</label>
-              <select style={{...g.sel,width:"100%"}} value={COUNTRIES.find(c=>c.currency===currency&&c.unitSystem===unitSystem)?.code||"OTHER"} onChange={async e=>{
-                const c=COUNTRIES.find(x=>x.code===e.target.value)||COUNTRIES[0];
-                setCurrency(c.currency); setUnitSystem(c.unitSystem);
-                const rid=currentUser?.restaurant_id;
-                await supabase.from("app_settings").update({currency:c.currency,unit_system:c.unitSystem}).eq("restaurant_id",rid);
-              }}>
-                {COUNTRIES.map(c=><option key={c.code} value={c.code}>{countryName(c, lang)}</option>)}
-              </select>
-            </div>
-            <div style={{display:"flex",gap:10}}>
-              <div style={{flex:1,display:"flex",flexDirection:"column",gap:4}}>
-                <label style={g.lbl}>{lang==="en"?"Currency symbol":"Símbolo de moneda"}</label>
-                <input style={g.inp} value={currency} onChange={async e=>{
-                  setCurrency(e.target.value);
-                  const rid=currentUser?.restaurant_id;
-                  await supabase.from("app_settings").update({currency:e.target.value}).eq("restaurant_id",rid);
-                }} maxLength={4}/>
-              </div>
-              <div style={{flex:1,display:"flex",flexDirection:"column",gap:4}}>
-                <label style={g.lbl}>{lang==="en"?"Unit system":"Sistema de medidas"}</label>
-                <select style={{...g.sel,width:"100%"}} value={unitSystem} onChange={async e=>{
-                  setUnitSystem(e.target.value);
-                  const rid=currentUser?.restaurant_id;
-                  await supabase.from("app_settings").update({unit_system:e.target.value}).eq("restaurant_id",rid);
-                }}>
-                  <option value="imperial">Imperial (lb, oz, fl oz)</option>
-                  <option value="metric">Metric (kg, g, L)</option>
-                </select>
-              </div>
-            </div>
-            <div style={{fontSize:11,color:TEXT2,background:SURF2,borderRadius:8,padding:"8px 12px"}}>
-              <i className="ti ti-info-circle" style={{marginRight:6}}/>{lang==="en"?"Current: prices show as ":"Actual: precios como "}<strong>{fmt(9.99,currency)}</strong>{lang==="en"?" · Default units: ":" · Unidades por defecto: "}<strong>{unitSystem==="imperial"?"lb / oz":"kg / g"}</strong>
-            </div>
-          </div>
-        </div>
-      </div>}
-
-      {tab==="inventory"&&<div style={{...g.card,padding:20,display:"flex",flexDirection:"column",gap:16}}>
-        <div style={{fontSize:14,fontWeight:700}}>{lang==="en"?"Scheduled inventory date":"Fecha programada de inventario"}</div>
-        <div style={{fontSize:12,color:TEXT2}}>{lang==="en"?"Set a date for your monthly (or periodic) inventory count. A countdown banner will appear on the Dashboard.":"Programa la fecha de tu conteo de inventario mensual o periódico. Aparecerá un banner en el Dashboard con la cuenta regresiva."}</div>
-        <div style={{display:"flex",flexDirection:"column",gap:6}}>
-          <label style={g.lbl}>{lang==="en"?"Inventory date":"Fecha de inventario"}</label>
-          <input type="date" style={{...g.inp,maxWidth:220}} value={inventoryDate} onChange={e=>saveInventoryDate(e.target.value)}/>
-        </div>
-        {inventoryDate&&(()=>{
-          const today=new Date();today.setHours(0,0,0,0);
-          const target=new Date(inventoryDate+"T00:00:00");
-          const days=Math.round((target-today)/86400000);
-          if(days<0) return <div style={{fontSize:12,color:"#E24B4A",background:"rgba(226,75,74,0.07)",borderRadius:8,padding:"8px 12px"}}><i className="ti ti-alert-circle" style={{marginRight:6}}/>{lang==="en"?"This date has passed. Update it for the next inventory.":"Esta fecha ya pasó. Actualízala para el próximo inventario."}</div>;
-          const isToday=days===0;
-          return <div style={{fontSize:12,color:isToday?"#C8312B":days<=3?"#EF9F27":"#378ADD",background:isToday?"rgba(200,49,43,0.07)":days<=3?"rgba(239,159,39,0.07)":"rgba(55,138,221,0.07)",borderRadius:8,padding:"8px 12px"}}><i className="ti ti-calendar-check" style={{marginRight:6}}/>{isToday?(lang==="en"?"Today is inventory day! Go count 🎯":"¡Hoy es el día del inventario! Ve a contar 🎯"):(lang==="en"?`${days} day${days===1?"":"s"} until inventory`:`Faltan ${days} día${days===1?"":"s"} para el inventario`)}</div>;
-        })()}
-        {inventoryDate&&<button style={{...g.btnS,width:"fit-content",fontSize:12}} onClick={()=>saveInventoryDate("")}><i className="ti ti-x"/>{lang==="en"?"Clear date":"Eliminar fecha"}</button>}
-      </div>}
-
-      {tab==="users"&&currentUser.role==="admin"&&<div style={{display:"flex",flexDirection:"column",gap:12}}>
-        {/* Header */}
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-          <div>
-            <div style={{fontSize:14,fontWeight:700}}>{lang==="en"?"Team":"Equipo"} <span style={{fontSize:12,color:TEXT2,fontWeight:400}}>({users.length} {lang==="en"?"members":"miembros"})</span></div>
-            <div style={{fontSize:11,color:TEXT2,marginTop:2}}>{lang==="en"?"Manage who has access to this restaurant's account":"Gestiona quién tiene acceso a la cuenta del restaurante"}</div>
-          </div>
-          {atUserLimit
-            ? <div style={{display:"flex",alignItems:"center",gap:8,padding:"6px 12px",background:"rgba(200,49,43,0.06)",border:`1px solid rgba(200,49,43,0.2)`,borderRadius:8}}>
-                <i className="ti ti-lock" style={{color:ACCENT,fontSize:13}}/>
-                <span style={{fontSize:11,color:ACCENT,fontWeight:600}}>{lang==="en"?"3-member limit reached":"Límite de 3 miembros"}</span>
-                <button style={{...g.btnP,fontSize:10,padding:"4px 10px",marginLeft:4}} onClick={()=>setTab("billing")}>{lang==="en"?"Upgrade":"Mejorar plan"}</button>
-              </div>
-            : <button style={g.btnP} onClick={()=>setAN(true)}><i className="ti ti-user-plus"/>{lang==="en"?"Add member":"Añadir miembro"}</button>
-          }
-        </div>
-
-        {/* Info banner — how to share access */}
-        <div style={{background:"rgba(55,138,221,0.07)",border:"1px solid rgba(55,138,221,0.2)",borderRadius:10,padding:"10px 14px",display:"flex",gap:10,alignItems:"flex-start"}}>
-          <i className="ti ti-info-circle" style={{color:"#378ADD",fontSize:16,flexShrink:0,marginTop:1}}/>
-          <div style={{fontSize:11,color:"#1a4a7a",lineHeight:1.6}}>
-            {lang==="en"
-              ? <><b>To give someone access:</b> create their account here, then share their email and password. They log in at the same URL you use.</>
-              : <><b>Para dar acceso:</b> crea la cuenta aquí, luego comparte el email y contraseña con esa persona. Inician sesión en la misma URL que usas tú.</>
-            }
-          </div>
-        </div>
-
-        {/* Role legend */}
-        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-          {[
-            {role:"admin",icon:"ti-shield-check",desc:lang==="en"?"Full access, can manage team":"Acceso total, gestiona equipo"},
-            {role:"chef",icon:"ti-tools-kitchen-2",desc:lang==="en"?"Recipes & ingredients":"Recetas e ingredientes"},
-            {role:"employee",icon:"ti-user",desc:lang==="en"?"Limited, set per module":"Limitado, configurable por módulo"},
-          ].map(r=>(
-            <div key={r.role} style={{display:"flex",alignItems:"center",gap:6,padding:"5px 10px",background:`${ROLE_COLORS[r.role]}11`,border:`1px solid ${ROLE_COLORS[r.role]}33`,borderRadius:8,fontSize:10}}>
-              <i className={`ti ${r.icon}`} style={{color:ROLE_COLORS[r.role]}}/>
-              <span style={{fontWeight:700,color:ROLE_COLORS[r.role],textTransform:"capitalize"}}>{r.role}</span>
-              <span style={{color:TEXT2}}>— {r.desc}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* User cards */}
-        {users.map(u=>{
-          const isMe = u.id===currentUser.id;
-          const permEntries = u.role==="admin" ? [] : Object.entries(u.permissions||{}).filter(([,v])=>v);
-          const permIcons = {dashboard:"ti-layout-dashboard",ingredients:"ti-basket",recipes:"ti-book",invoices:"ti-receipt",inventory:"ti-box",wastelog:"ti-trash",shopping:"ti-shopping-cart"};
-          return (
-            <div key={u.id} style={{...g.card,padding:16,display:"flex",flexDirection:"column",gap:12}}>
-              <div style={{display:"flex",alignItems:"center",gap:12}}>
-                {/* Avatar */}
-                <div style={{...g.avt(ROLE_COLORS[u.role]||TEXT2),width:44,height:44,fontSize:15,flexShrink:0}}>{u.avatar||u.name.slice(0,2).toUpperCase()}</div>
-                {/* Name / email */}
-                <div style={{flex:1,minWidth:0}}>
-                  <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
-                    <span style={{fontSize:13,fontWeight:700}}>{u.name}</span>
-                    {isMe&&<span style={{fontSize:9,background:"rgba(200,49,43,0.10)",color:ACCENT,padding:"1px 6px",borderRadius:99,fontWeight:700}}>{lang==="en"?"YOU":"TÚ"}</span>}
-                    <span style={{fontSize:10,background:`${ROLE_COLORS[u.role]||TEXT2}18`,color:ROLE_COLORS[u.role]||TEXT2,padding:"2px 8px",borderRadius:99,fontWeight:700,textTransform:"capitalize"}}>
-                      <i className={`ti ${u.role==="admin"?"ti-shield-check":u.role==="chef"?"ti-tools-kitchen-2":"ti-user"}`} style={{marginRight:3,fontSize:9}}/>{u.role}
-                    </span>
-                  </div>
-                  <div style={{fontSize:11,color:TEXT2,marginTop:2}}>{u.email}</div>
-                </div>
-                {/* Action buttons */}
-                <div style={{display:"flex",gap:6,flexShrink:0}}>
-                  <button style={g.btnI} onClick={()=>setEd(u)}><i className="ti ti-pencil" style={{fontSize:12}}/>{t("edit",lang)}</button>
-                  {!isMe&&<button style={g.btnD} onClick={()=>{if(window.confirm(lang==="en"?`Remove ${u.name} from the team?`:`¿Eliminar a ${u.name} del equipo?`))removeUser(u.id)}}><i className="ti ti-trash" style={{fontSize:12}}/></button>}
-                </div>
-              </div>
-              {/* Permissions row */}
-              {u.role==="admin"
-                ? <div style={{display:"flex",alignItems:"center",gap:6,fontSize:10,color:ACCENT,background:"rgba(200,49,43,0.04)",borderRadius:8,padding:"6px 10px"}}>
-                    <i className="ti ti-shield-check"/>{lang==="en"?"Full access to all modules":"Acceso completo a todos los módulos"}
-                  </div>
-                : permEntries.length>0
-                  ? <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
-                      {permEntries.map(([mod,val])=>(
-                        <span key={mod} style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:9,padding:"3px 7px",borderRadius:6,background:val==="edit"?"rgba(200,49,43,0.07)":"rgba(55,138,221,0.07)",color:val==="edit"?ACCENT:"#378ADD",border:`1px solid ${val==="edit"?"rgba(200,49,43,0.2)":"rgba(55,138,221,0.2)"}`,fontWeight:600}}>
-                          <i className={`ti ${permIcons[mod]||"ti-circle"}`} style={{fontSize:9}}/>
-                          {mod}
-                          <span style={{opacity:0.7}}>· {val==="edit"?(lang==="en"?"edit":"editar"):(lang==="en"?"view":"ver")}</span>
-                        </span>
-                      ))}
-                    </div>
-                  : <div style={{fontSize:10,color:TEXT2,fontStyle:"italic"}}>{lang==="en"?"No module access configured":"Sin acceso a módulos configurado"}</div>
-              }
-            </div>
-          );
-        })}
-
-        {users.length===0&&<div style={{...g.card,padding:40,textAlign:"center"}}>
-          <i className="ti ti-users" style={{fontSize:40,color:TEXT2,display:"block",marginBottom:12}}/>
-          <div style={{fontSize:13,fontWeight:600,marginBottom:6}}>{lang==="en"?"Just you for now":"Solo tú por ahora"}</div>
-          <div style={{fontSize:11,color:TEXT2,marginBottom:16}}>{lang==="en"?"Add chefs or employees to collaborate on this account":"Añade chefs o empleados para colaborar en esta cuenta"}</div>
-          <button style={g.btnP} onClick={()=>atUserLimit?setTab("billing"):setAN(true)}><i className={atUserLimit?"ti-arrow-up-circle":"ti-user-plus"}/>{atUserLimit?(lang==="en"?"Upgrade plan":"Mejorar plan"):(lang==="en"?"Add first member":"Añadir primer miembro")}</button>
-        </div>}
-      </div>}
-      {tab==="billing"&&currentUser.role==="admin"&&(()=>{
-        const PLAN_LABEL = { trial: lang==="en"?"Free Trial":"Prueba gratuita", starter: "Starter", pro: "Pro" };
-        const PLAN_COLOR = { trial: "#5F5F5F", starter: "#378ADD", pro: ACCENT };
-        const PLAN_BG    = { trial: "rgba(95,95,95,0.07)", starter: "rgba(55,138,221,0.08)", pro: "rgba(200,49,43,0.07)" };
-
-        const TIERS = [
-          {
-            id:"starter", name:"Starter", price:"$19", period:lang==="en"?"/month":"/mes",
-            tagline: lang==="en"?"For small kitchens getting serious about food cost":"Para cocinas pequeñas que quieren controlar su costo",
-            color:"#378ADD", border:"rgba(55,138,221,0.3)", bg:"rgba(55,138,221,0.04)",
-            features: lang==="en"
-              ? ["Up to 3 team members","Unlimited ingredients & recipes","Cost calculator with waste %","PDF recipe cards","Excel export (ingredients & recipes)","Dashboard with cost alerts","Price trend sparklines","Suggested pricing engine","Food cost target tracking"]
-              : ["Hasta 3 miembros del equipo","Ingredientes y recetas ilimitados","Calculadora de costos con % merma","Fichas técnicas en PDF","Exportar a Excel (ingredientes y recetas)","Dashboard con alertas de costo","Gráficas de tendencia de precios","Motor de precio sugerido","Seguimiento de objetivo de costo"],
-          },
-          {
-            id:"pro", name:"Pro", price:"$49", period:lang==="en"?"/month":"/mes",
-            tagline: lang==="en"?"For multi-location restaurants & larger teams":"Para restaurantes multi-local y equipos grandes",
-            color:ACCENT, border:"rgba(200,49,43,0.3)", bg:"rgba(200,49,43,0.04)",
-            features: lang==="en"
-              ? ["Unlimited team members","Everything in Starter","Invoice scanner (AI cost entry)","Inventory counts & valuation","Waste log & reporting","Shopping list with supplier split","Accounts payable tracker","KDS integration — coming soon 🚀"]
-              : ["Miembros del equipo ilimitados","Todo lo de Starter","Escáner de facturas (entrada de costos con IA)","Conteos e inventarios valorados","Registro de desperdicio y reportes","Lista de compras con separación por proveedor","Seguimiento de cuentas por pagar","Integración KDS — próximamente 🚀"],
-          },
-        ];
-
+      {tab==="language"&&(()=>{
+        const es = lang==="es";
+        const saveSettings = async (fields) => {
+          const rid=currentUser?.restaurant_id;
+          const { error } = await supabase.from("app_settings").update(fields).eq("restaurant_id",rid);
+          if (error) console.error("Error guardando configuración:", error.message);
+        };
+        const pickLang = (l) => { setLang(l); try { localStorage.setItem("chefcost_lang", l); } catch(e) {} saveSettings({lang:l}); };
+        const countryCode = COUNTRIES.find(c=>c.currency===currency&&c.unitSystem===unitSystem)?.code||"OTHER";
+        const ctl = {border:"none",background:"transparent",fontFamily:"inherit",fontSize:15,color:TEXT2,textAlign:"right",textAlignLast:"right",outline:"none",cursor:"pointer",padding:"6px 0",maxWidth:"55%"};
         return (
-          <div style={{display:"flex",flexDirection:"column",gap:16}}>
-            {/* Current plan banner */}
-            <div style={{...g.card,padding:16,display:"flex",alignItems:"center",gap:14}}>
-              <div style={{width:48,height:48,borderRadius:12,background:PLAN_BG[plan],display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
-                <i className="ti ti-credit-card" style={{fontSize:22,color:PLAN_COLOR[plan]}}/>
-              </div>
-              <div style={{flex:1}}>
-                <div style={{fontSize:11,color:TEXT2,fontWeight:600,textTransform:"uppercase",letterSpacing:0.4,marginBottom:2}}>{lang==="en"?"Current plan":"Plan actual"}</div>
-                <div style={{display:"flex",alignItems:"center",gap:8}}>
-                  <span style={{fontSize:18,fontWeight:800,color:PLAN_COLOR[plan]}}>{PLAN_LABEL[plan]}</span>
-                  <span style={{fontSize:10,background:PLAN_BG[plan],color:PLAN_COLOR[plan],padding:"2px 8px",borderRadius:99,fontWeight:700,border:`1px solid ${PLAN_COLOR[plan]}33`}}>
-                    {plan==="trial"?(lang==="en"?"Active":"Activo"):"✓ Active"}
-                  </span>
-                </div>
-                <div style={{fontSize:11,color:TEXT2,marginTop:2}}>
-                  {plan==="trial"
-                    ? (lang==="en"?"You're on the free trial. Upgrade to unlock all features.":"Estás en la prueba gratuita. Mejora para desbloquear todo.")
-                    : plan==="starter"
-                    ? (lang==="en"?"Up to 3 team members · All Starter features included.":"Hasta 3 miembros · Todas las funciones Starter incluidas.")
-                    : (lang==="en"?"Unlimited members · All Pro features included.":"Miembros ilimitados · Todas las funciones Pro incluidas.")}
-                </div>
-              </div>
-              {plan==="trial"&&(
-                <div style={{display:"flex",flexDirection:"column",gap:4,flexShrink:0,alignItems:"flex-end"}}>
-                  <div style={{fontSize:10,color:TEXT2}}>{lang==="en"?"Users on plan":"Usuarios en plan"}</div>
-                  <div style={{fontSize:13,fontWeight:700,color:TEXT}}>{users.length} / 3</div>
-                  <div style={{width:80,height:5,background:BDR,borderRadius:99,overflow:"hidden"}}>
-                    <div style={{width:`${Math.min(users.length/3*100,100)}%`,height:"100%",background:users.length>=3?ACCENT:"#378ADD",borderRadius:99}}/>
-                  </div>
-                </div>
-              )}
+        <div style={PAGE}>
+          <div>
+            <h2 style={SEC}>{es?"Idioma de la app":"App language"}</h2>
+            <div style={GRP} role="radiogroup" aria-label={es?"Idioma de la app":"App language"}>
+              {[["es","Español"],["en","English"]].map(([l,label],idx)=>(
+                <button key={l} type="button" role="radio" aria-checked={lang===l} onClick={()=>pickLang(l)}
+                  style={{...ROW,width:"100%",background:"none",border:"none",cursor:"pointer",textAlign:"left",fontFamily:"inherit"}}>
+                  {idx>0&&sep(16)}
+                  <span style={{flex:1,fontSize:15,color:TEXT}}>{label}</span>
+                  {lang===l&&<i className="ti ti-check" aria-hidden="true" style={{color:ACCENT,fontSize:20}}/>}
+                </button>
+              ))}
             </div>
+          </div>
+          <div>
+            <h2 style={SEC}>{es?"Moneda y unidades":"Currency & units"}</h2>
+            <div style={GRP}>
+              <label style={ROW}>
+                <span style={{flex:1,fontSize:15,color:TEXT}}>{es?"País / Región":"Country / Region"}</span>
+                <select style={ctl} value={countryCode} onChange={e=>{
+                  const c=COUNTRIES.find(x=>x.code===e.target.value)||COUNTRIES[0];
+                  setCurrency(c.currency); setUnitSystem(c.unitSystem);
+                  saveSettings({currency:c.currency,unit_system:c.unitSystem});
+                }}>
+                  {COUNTRIES.map(c=><option key={c.code} value={c.code}>{countryName(c, lang)}</option>)}
+                </select>
+              </label>
+              <label style={ROW}>
+                {sep(16)}
+                <span style={{flex:1,fontSize:15,color:TEXT}}>{es?"Símbolo de moneda":"Currency symbol"}</span>
+                <input style={{...ctl,width:70,cursor:"text",color:TEXT}} value={currency} maxLength={4}
+                  onChange={e=>{ setCurrency(e.target.value); saveSettings({currency:e.target.value}); }}/>
+              </label>
+              <label style={ROW}>
+                {sep(16)}
+                <span style={{flex:1,fontSize:15,color:TEXT}}>{es?"Sistema de medidas":"Unit system"}</span>
+                <select style={ctl} value={unitSystem} onChange={e=>{ setUnitSystem(e.target.value); saveSettings({unit_system:e.target.value}); }}>
+                  <option value="imperial">{es?"Imperial (lb, oz, fl oz)":"Imperial (lb, oz, fl oz)"}</option>
+                  <option value="metric">{es?"Métrico (kg, g, L)":"Metric (kg, g, L)"}</option>
+                </select>
+              </label>
+            </div>
+            <p style={FOOT}>
+              {es?"Tus precios se ven así: ":"Your prices look like: "}<strong style={{color:TEXT}}>{fmt(9.99,currency)}</strong>
+              {es?" · Unidades por defecto: ":" · Default units: "}<strong style={{color:TEXT}}>{unitSystem==="imperial"?"lb / oz":"kg / g"}</strong>
+            </p>
+          </div>
+        </div>
+        );
+      })()}
 
-            {/* Tier cards */}
-            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:12}}>
-              {TIERS.map(tier=>{
-                const isCurrent = plan===tier.id;
+      {tab==="users"&&currentUser.role==="admin"&&(()=>{
+        const es = lang==="es";
+        const RL = {
+          admin:    { label:es?"Administrador":"Administrator", icon:"ti-shield-check",    color:ACCENT,    desc:es?"Acceso total y maneja el equipo":"Full access, manages the team" },
+          chef:     { label:"Chef",                             icon:"ti-tools-kitchen-2", color:"#C93400", desc:es?"Recetas e ingredientes":"Recipes and ingredients" },
+          employee: { label:es?"Empleado":"Employee",           icon:"ti-user",            color:"#0062CC", desc:es?"Acceso limitado, por módulo":"Limited, set per module" },
+        };
+        const modName = (id) => { const n=NAV.find(x=>x.id===id); return n?(es?n.es:n.en):id; };
+        return (
+        <div style={PAGE}>
+          <div style={{display:"flex",alignItems:"flex-end",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
+            <div>
+              <div style={{fontSize:20,fontWeight:600,color:TEXT}}>{es?"Equipo":"Team"}</div>
+              <div style={{fontSize:13,color:TEXT2,marginTop:2}}>{users.length} {es?(users.length===1?"miembro":"miembros"):(users.length===1?"member":"members")}</div>
+            </div>
+            {atUserLimit
+              ? <button style={g.btnS} onClick={()=>setTab("billing")}><i className="ti ti-lock" aria-hidden="true"/>{es?"Límite de 3 · Mejorar plan":"3-member limit · Upgrade"}</button>
+              : <button style={g.btnP} onClick={()=>setAN(true)}><i className="ti ti-user-plus" aria-hidden="true"/>{es?"Añadir miembro":"Add member"}</button>}
+          </div>
+
+          <div>
+            <h2 style={SEC}>{es?"Miembros":"Members"}</h2>
+            <div style={GRP}>
+              {users.map((u,idx)=>{
+                const isMe = u.id===currentUser.id;
+                const r = RL[u.role] || { label:u.role, icon:"ti-user", color:TEXT2 };
+                const perms = u.role==="admin" ? [] : Object.entries(u.permissions||{}).filter(([,v])=>v);
+                const summary = u.role==="admin"
+                  ? (es?"Acceso completo":"Full access")
+                  : perms.length
+                    ? perms.map(([m,v])=>`${modName(m)} (${v==="edit"?(es?"editar":"edit"):(es?"ver":"view")})`).join(" · ")
+                    : (es?"Sin acceso a módulos":"No module access");
                 return (
-                  <div key={tier.id} style={{background:SURF,border:`2px solid ${isCurrent?tier.color:BDR}`,borderRadius:14,overflow:"hidden",display:"flex",flexDirection:"column"}}>
-                    {/* Tier header */}
-                    <div style={{padding:"16px 18px 14px",background:isCurrent?tier.bg:"transparent",borderBottom:`1px solid ${BDR}`}}>
-                      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:4}}>
-                        <span style={{fontSize:16,fontWeight:800,color:tier.color}}>{tier.name}</span>
-                        {isCurrent&&<span style={{fontSize:9,background:tier.color,color:"#fff",padding:"2px 8px",borderRadius:99,fontWeight:700}}>{lang==="en"?"YOUR PLAN":"TU PLAN"}</span>}
+                  <div key={u.id} style={{...ROW,alignItems:"flex-start",padding:"12px 16px"}}>
+                    {idx>0&&sep(68)}
+                    <div aria-hidden="true" style={{width:40,height:40,borderRadius:"50%",background:"#E5E5EA",color:TEXT,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,fontWeight:600,flexShrink:0}}>{u.avatar||u.name.slice(0,2).toUpperCase()}</div>
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                        <span style={{fontSize:15,fontWeight:600,color:TEXT}}>{u.name}</span>
+                        {isMe&&<span style={{fontSize:11,fontWeight:600,color:ACCENT,background:"rgba(200,49,43,0.10)",padding:"1px 8px",borderRadius:99}}>{es?"Tú":"You"}</span>}
                       </div>
-                      <div style={{display:"flex",alignItems:"baseline",gap:2,marginBottom:6}}>
-                        <span style={{fontSize:28,fontWeight:800,color:TEXT}}>{tier.price}</span>
-                        <span style={{fontSize:12,color:TEXT2}}>{tier.period}</span>
+                      <div style={{fontSize:13,color:TEXT2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{u.email}</div>
+                      <div style={{fontSize:12,color:TEXT2,marginTop:4,lineHeight:1.4}}>
+                        <span style={{display:"inline-flex",alignItems:"center",gap:4,fontWeight:600,color:TEXT,marginRight:6}}><i className={`ti ${r.icon}`} aria-hidden="true" style={{color:r.color}}/>{r.label}</span>
+                        {summary}
                       </div>
-                      <div style={{fontSize:11,color:TEXT2,lineHeight:1.4}}>{tier.tagline}</div>
                     </div>
-                    {/* Features */}
-                    <div style={{padding:"14px 18px",flex:1,display:"flex",flexDirection:"column",gap:8}}>
-                      {tier.features.map((f,i)=>{
-                        const isComingSoon = f.includes("coming soon") || f.includes("próximamente");
-                        return (
-                          <div key={i} style={{display:"flex",alignItems:"flex-start",gap:8,fontSize:11,color:isComingSoon?TEXT2:TEXT}}>
-                            <i className={isComingSoon?"ti ti-clock":"ti ti-check"} style={{color:isComingSoon?TEXT2:tier.color,fontSize:13,marginTop:1,flexShrink:0}}/>
-                            <span style={{lineHeight:1.4,fontStyle:isComingSoon?"italic":"normal"}}>{f}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {/* CTA */}
-                    <div style={{padding:"12px 18px",borderTop:`1px solid ${BDR}`}}>
-                      {isCurrent
-                        ? <div style={{fontSize:11,color:TEXT2,textAlign:"center",padding:"6px 0"}}>
-                            <i className="ti ti-check" style={{color:FC_OK,marginRight:4}}/>
-                            {lang==="en"?"This is your current plan":"Este es tu plan actual"}
-                          </div>
-                        : <button
-                            style={{width:"100%",padding:"9px 0",borderRadius:8,background:tier.color,color:"#fff",border:"none",cursor:"pointer",fontSize:12,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",gap:6}}
-                            onClick={()=>alert(lang==="en"?"Payment coming soon! Contact us at hello@chefcost.app to upgrade.":"¡Pago próximamente! Contáctanos en hello@chefcost.app para mejorar tu plan.")}
-                          >
-                            <i className="ti ti-arrow-up-circle"/>
-                            {lang==="en"?`Upgrade to ${tier.name}`:`Mejorar a ${tier.name}`}
-                          </button>
-                      }
+                    <div style={{display:"flex",gap:6,flexShrink:0}}>
+                      <button style={{...g.btnI,...iconBtn}} onClick={()=>setEd(u)} aria-label={`${t("edit",lang)}: ${u.name}`} title={t("edit",lang)}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                      {!isMe&&<button style={{...g.btnD,...iconBtn}} onClick={()=>{if(window.confirm(es?`¿Eliminar a ${u.name} del equipo?`:`Remove ${u.name} from the team?`))removeUser(u.id)}} aria-label={`${t("delete",lang)}: ${u.name}`} title={t("delete",lang)}><i className="ti ti-trash" style={{fontSize:17}}/></button>}
                     </div>
                   </div>
                 );
               })}
+              {users.length===0&&(
+                <div style={{...ROW,padding:"16px"}}>
+                  <span style={{flex:1,fontSize:15,color:TEXT2}}>{es?"Solo tú por ahora. Añade chefs o empleados para colaborar.":"Just you for now. Add chefs or employees to collaborate."}</span>
+                </div>
+              )}
+            </div>
+            <p style={FOOT}>
+              {es
+                ? <><b style={{color:TEXT}}>Para dar acceso:</b> crea la cuenta aquí y comparte el correo y la contraseña con esa persona. Entra en la misma dirección que usas tú.</>
+                : <><b style={{color:TEXT}}>To give someone access:</b> create their account here, then share the email and password with them. They sign in at the same address you use.</>}
+            </p>
+          </div>
+
+          <div>
+            <h2 style={SEC}>Roles</h2>
+            <div style={GRP}>
+              {["admin","chef","employee"].map((k,idx)=>(
+                <div key={k} style={{...ROW,padding:"10px 16px"}}>
+                  {idx>0&&sep(58)}
+                  {tile(RL[k].icon,RL[k].color)}
+                  <div style={{flex:1}}>
+                    <div style={{fontSize:15,color:TEXT}}>{RL[k].label}</div>
+                    <div style={{fontSize:13,color:TEXT2}}>{RL[k].desc}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        );
+      })()}
+
+      {tab==="billing"&&currentUser.role==="admin"&&(()=>{
+        const es = lang==="es";
+        const PLAN_LABEL = { trial: es?"Prueba gratuita":"Free trial", starter: "Starter", pro: "Pro" };
+        const TIERS = [
+          {
+            id:"starter", name:"Starter", price:"$19", period:es?"/mes":"/month",
+            tagline: es?"Para cocinas pequeñas que quieren controlar su costo":"For small kitchens getting serious about food cost",
+            features: es
+              ? ["Hasta 3 miembros del equipo","Ingredientes y recetas ilimitados","Calculadora de costos con % merma","Fichas técnicas en PDF","Exportar a Excel (ingredientes y recetas)","Dashboard con alertas de costo","Gráficas de tendencia de precios","Motor de precio sugerido","Seguimiento de objetivo de costo"]
+              : ["Up to 3 team members","Unlimited ingredients & recipes","Cost calculator with waste %","PDF recipe cards","Excel export (ingredients & recipes)","Dashboard with cost alerts","Price trend sparklines","Suggested pricing engine","Food cost target tracking"],
+          },
+          {
+            id:"pro", name:"Pro", price:"$49", period:es?"/mes":"/month",
+            tagline: es?"Para restaurantes con varios locales y equipos grandes":"For multi-location restaurants & larger teams",
+            features: es
+              ? ["Miembros del equipo ilimitados","Todo lo de Starter","Escáner de facturas (entrada de costos con IA)","Conteos e inventarios valorados","Registro de desperdicio y reportes","Lista de compras con separación por proveedor","Seguimiento de cuentas por pagar","Integración KDS (próximamente)"]
+              : ["Unlimited team members","Everything in Starter","Invoice scanner (AI cost entry)","Inventory counts & valuation","Waste log & reporting","Shopping list with supplier split","Accounts payable tracker","KDS integration (coming soon)"],
+          },
+        ];
+        const upgradeMsg = es?"¡Pago próximamente! Escríbenos a hello@chefcost.app para mejorar tu plan.":"Payment coming soon! Contact us at hello@chefcost.app to upgrade.";
+        return (
+          <div style={PAGE}>
+            <div>
+              <h2 style={SEC}>{es?"Plan actual":"Current plan"}</h2>
+              <div style={GRP}>
+                <div style={{...ROW,padding:"14px 16px"}}>
+                  {tile("ti-credit-card",ACCENT)}
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                      <span style={{fontSize:17,fontWeight:600,color:TEXT}}>{PLAN_LABEL[plan]||plan}</span>
+                      <span style={{fontSize:11,fontWeight:600,color:FC_OK,background:"rgba(15,123,15,0.10)",padding:"2px 8px",borderRadius:99}}>{es?"Activo":"Active"}</span>
+                    </div>
+                    <div style={{fontSize:13,color:TEXT2,marginTop:2,lineHeight:1.4}}>
+                      {plan==="trial"
+                        ? (es?"Estás en la prueba gratuita. Mejora tu plan para desbloquear todo.":"You're on the free trial. Upgrade to unlock all features.")
+                        : plan==="starter"
+                        ? (es?"Hasta 3 miembros · Todas las funciones Starter.":"Up to 3 team members · All Starter features.")
+                        : (es?"Miembros ilimitados · Todas las funciones Pro.":"Unlimited members · All Pro features.")}
+                    </div>
+                  </div>
+                </div>
+                {(plan==="trial"||plan==="starter")&&(
+                  <div style={{...ROW,padding:"12px 16px"}}>
+                    {sep(16)}
+                    <span style={{flex:1,fontSize:15,color:TEXT}}>{es?"Miembros del equipo":"Team members"}</span>
+                    <div style={{display:"flex",alignItems:"center",gap:10}}>
+                      <div aria-hidden="true" style={{width:80,height:6,background:"#E5E5EA",borderRadius:99,overflow:"hidden"}}>
+                        <div style={{width:`${Math.min(users.length/3*100,100)}%`,height:"100%",background:users.length>=3?ACCENT:FC_OK,borderRadius:99}}/>
+                      </div>
+                      <span style={{fontSize:15,color:TEXT2}}>{users.length} {es?"de":"of"} 3</span>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* KDS teaser */}
-            <div style={{...g.card,padding:16,display:"flex",alignItems:"center",gap:14,background:"rgba(95,95,95,0.03)"}}>
-              <div style={{width:40,height:40,borderRadius:10,background:"rgba(95,95,95,0.08)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
-                <i className="ti ti-device-desktop" style={{fontSize:20,color:TEXT2}}/>
+            <div>
+              <h2 style={SEC}>{es?"Planes":"Plans"}</h2>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:12}}>
+                {TIERS.map(tier=>{
+                  const isCurrent = plan===tier.id;
+                  return (
+                    <div key={tier.id} style={{...GRP,border:`${isCurrent?2:1}px solid ${isCurrent?ACCENT:BDR}`,display:"flex",flexDirection:"column"}}>
+                      <div style={{padding:"16px 18px 14px"}}>
+                        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
+                          <span style={{fontSize:17,fontWeight:600,color:TEXT}}>{tier.name}</span>
+                          {isCurrent&&<span style={{fontSize:11,fontWeight:600,color:"#fff",background:ACCENT,padding:"2px 8px",borderRadius:99}}>{es?"Tu plan":"Your plan"}</span>}
+                        </div>
+                        <div style={{display:"flex",alignItems:"baseline",gap:2,margin:"6px 0 4px"}}>
+                          <span style={{fontSize:32,fontWeight:700,color:TEXT,letterSpacing:-0.5}}>{tier.price}</span>
+                          <span style={{fontSize:13,color:TEXT2}}>{tier.period}</span>
+                        </div>
+                        <div style={{fontSize:13,color:TEXT2,lineHeight:1.4}}>{tier.tagline}</div>
+                      </div>
+                      <ul style={{listStyle:"none",margin:0,padding:"12px 18px",borderTop:`1px solid ${BDR}`,flex:1,display:"flex",flexDirection:"column",gap:8}}>
+                        {tier.features.map((f,i)=>{
+                          const soon = f.includes("coming soon") || f.includes("próximamente");
+                          return (
+                            <li key={i} style={{display:"flex",alignItems:"flex-start",gap:8,fontSize:13,color:soon?TEXT2:TEXT,lineHeight:1.4}}>
+                              <i className={soon?"ti ti-clock":"ti ti-check"} aria-hidden="true" style={{color:soon?TEXT2:FC_OK,fontSize:15,marginTop:1,flexShrink:0}}/>
+                              <span>{f}</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      <div style={{padding:"12px 18px 16px"}}>
+                        {isCurrent
+                          ? <div style={{fontSize:13,color:TEXT2,textAlign:"center",padding:"8px 0"}}><i className="ti ti-check" aria-hidden="true" style={{color:FC_OK,marginRight:4}}/>{es?"Este es tu plan actual":"This is your current plan"}</div>
+                          : <button style={{...g.btnP,width:"100%",justifyContent:"center"}} onClick={()=>alert(upgradeMsg)}><i className="ti ti-arrow-up" aria-hidden="true"/>{es?`Mejorar a ${tier.name}`:`Upgrade to ${tier.name}`}</button>}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-              <div style={{flex:1}}>
-                <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:2}}>
-                  <span style={{fontSize:13,fontWeight:700,color:TEXT}}>{lang==="en"?"Kitchen Display System (KDS)":"Sistema de Pantalla de Cocina (KDS)"}</span>
-                  <span style={{fontSize:9,background:"rgba(95,95,95,0.12)",color:TEXT2,padding:"2px 7px",borderRadius:99,fontWeight:700}}>{lang==="en"?"COMING SOON":"PRÓXIMAMENTE"}</span>
-                </div>
-                <div style={{fontSize:11,color:TEXT2,lineHeight:1.5}}>
-                  {lang==="en"
-                    ? "Connect ChefCost to your POS system. Send orders to the kitchen screen in real time, with food cost displayed per ticket."
-                    : "Conecta ChefCost a tu sistema de POS. Envía órdenes a la pantalla de cocina en tiempo real, con el costo del plato por ticket."}
-                </div>
-              </div>
-              <button style={{...g.btnS,flexShrink:0,fontSize:11}} onClick={()=>alert(lang==="en"?"We'll notify you when KDS is ready!":"¡Te avisamos cuando el KDS esté listo!")}>
-                <i className="ti ti-bell"/>{lang==="en"?"Notify me":"Avisarme"}
-              </button>
             </div>
 
-            {/* Contact footnote */}
-            <div style={{fontSize:11,color:TEXT2,textAlign:"center",paddingBottom:4}}>
-              {lang==="en"
-                ? <>Questions about your plan? <b>hello@chefcost.app</b></>
-                : <>¿Preguntas sobre tu plan? <b>hello@chefcost.app</b></>}
+            <div>
+              <h2 style={SEC}>{es?"Próximamente":"Coming soon"}</h2>
+              <div style={GRP}>
+                <div style={{...ROW,padding:"12px 16px",flexWrap:"wrap"}}>
+                  {tile("ti-device-desktop","#636366")}
+                  <div style={{flex:"1 1 200px",minWidth:0}}>
+                    <div style={{fontSize:15,color:TEXT}}>{es?"Pantalla de cocina (KDS)":"Kitchen Display System (KDS)"}</div>
+                    <div style={{fontSize:13,color:TEXT2,lineHeight:1.4}}>{es?"Conecta ChefCost a tu POS y manda las órdenes a la pantalla de cocina en tiempo real, con el costo de cada ticket.":"Connect ChefCost to your POS and send orders to the kitchen screen in real time, with food cost per ticket."}</div>
+                  </div>
+                  <button style={{...g.btnS,minHeight:36,padding:"6px 14px"}} onClick={()=>alert(es?"¡Te avisamos cuando el KDS esté listo!":"We'll let you know when KDS is ready!")}><i className="ti ti-bell" aria-hidden="true"/>{es?"Avisarme":"Notify me"}</button>
+                </div>
+              </div>
+              <p style={{...FOOT,textAlign:"center"}}>{es?"¿Preguntas sobre tu plan? ":"Questions about your plan? "}<b style={{color:TEXT}}>hello@chefcost.app</b></p>
             </div>
           </div>
         );
