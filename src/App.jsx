@@ -431,6 +431,34 @@ function calcRecipe(recipe, ings, allRecipes=[]) {
 }
 
 
+// Which menu dishes each price rise hit, and by how much. A dish counts when its cost per
+// portion with the ingredient back at its previous price is lower than now (sub-recipes included).
+// crossed = the dish's food cost was within its target before the rise and is over it now.
+function priceRiseImpact(ings, allRecipes) {
+  const dishes = allRecipes.filter(r => r.recipe_type !== "prep" && !r.is_subrecipe);
+  const now = {};
+  dishes.forEach(r => { now[r.id] = calcRecipe(r, ings, allRecipes).cpp; });
+  return ings
+    .filter(i => (parseFloat(i.prev_price)||0) > 0 && (parseFloat(i.price)||0) > (parseFloat(i.prev_price)||0))
+    .map(ing => {
+      const before = ings.map(i => i.id === ing.id ? { ...i, price: i.prev_price } : i);
+      const hits = [];
+      dishes.forEach(r => {
+        const cppAfter  = now[r.id];
+        const cppBefore = calcRecipe(r, before, allRecipes).cpp;
+        if (!(cppAfter - cppBefore > 0.0005)) return;
+        const sp = parseFloat(r.selling_price) || 0;
+        const maxFc = r.target_margin ? (100 - r.target_margin) : 30;
+        const fcBefore = sp > 0 ? (cppBefore / sp) * 100 : null;
+        const fcAfter  = sp > 0 ? (cppAfter / sp) * 100 : null;
+        hits.push({ recipe:r, cppBefore, cppAfter, fcBefore, fcAfter, maxFc, crossed: sp > 0 && fcBefore <= maxFc && fcAfter > maxFc });
+      });
+      hits.sort((a,b) => (b.crossed - a.crossed) || ((b.cppAfter - b.cppBefore) - (a.cppAfter - a.cppBefore)));
+      return { ing, hits, crossed: hits.filter(h => h.crossed).length };
+    })
+    .sort((a,b) => (b.crossed - a.crossed) || (b.hits.length - a.hits.length));
+}
+
 // Ingredient columns added by optional SQL files in _workspace/sql. If one doesn't exist
 // yet in Supabase, the save is retried without it instead of failing.
 const OPTIONAL_ING_COLS = ["price_history", "density_g_ml"];
@@ -1006,7 +1034,10 @@ function Dashboard() {
   const [showAlerts, setShowAlerts] = useState(false);
   const calcs    = recipes.map(r => ({ ...r, ...calcRecipe(r, ingredients, recipes) }));
   const menuDishes = calcs.filter(r => r.recipe_type !== "prep" && !r.is_subrecipe);
-  const priceUp  = ingredients.filter(i => i.price > i.prev_price);
+  const impact   = priceRiseImpact(ingredients, recipes);
+  const priceUp  = impact.map(x => x.ing);
+  const hitDishes     = new Set(impact.flatMap(x => x.hits.map(h => h.recipe.id)));
+  const crossedDishes = new Set(impact.flatMap(x => x.hits.filter(h => h.crossed).map(h => h.recipe.id)));
   const avgCost  = menuDishes.length ? menuDishes.reduce((s,r)=>s+r.cpp,0)/menuDishes.length : 0;
   // Dishes where actual food cost % exceeds target (default: target margin 70% → max food cost 30%)
   const offTarget = menuDishes.filter(r => {
@@ -1037,30 +1068,68 @@ function Dashboard() {
               </div>
               <button onClick={()=>setShowAlerts(false)} aria-label={lang==="en"?"Close":"Cerrar"} style={{ ...g.btnI, width:32, height:32, minHeight:32, padding:0, justifyContent:"center", borderRadius:"50%" }}><i className="ti ti-x" style={{ fontSize:16 }}/></button>
             </div>
-            <div style={{ fontSize:12, color:TEXT2 }}>
+            <div style={{ fontSize:13, color:TEXT2 }}>
               {lang==="en"
-                ? `${priceUp.length} ingredient${priceUp.length>1?"s":""} have increased in price`
-                : `${priceUp.length} ingrediente${priceUp.length>1?"s":""} subieron de precio`}
+                ? `${priceUp.length} ingredient${priceUp.length===1?"":"s"} went up in price` + (hitDishes.size ? ` and affect${priceUp.length===1?"s":""} ${hitDishes.size} menu dish${hitDishes.size===1?"":"es"}.` : ".")
+                : `${priceUp.length} ingrediente${priceUp.length===1?"":"s"} subi${priceUp.length===1?"ó":"eron"} de precio` + (hitDishes.size ? ` y afecta${priceUp.length===1?"":"n"} ${hitDishes.size} plato${hitDishes.size===1?"":"s"} del menú.` : ".")}
             </div>
-            <div style={{ display:"flex", flexDirection:"column", gap:2 }}>
-              {priceUp.map(ing => {
-                const d = priceDiff(ing.price, ing.prev_price);
+            <div style={{ display:"flex", flexDirection:"column" }}>
+              {impact.map(({ ing, hits }) => {
+                const d = priceDiff(parseFloat(ing.price), parseFloat(ing.prev_price));
                 return (
-                  <div key={ing.id} style={{ display:"flex", alignItems:"center", gap:12, padding:"10px 0", borderBottom:`1px solid ${BDR}` }}>
-                    <div style={{ flex:1 }}>
-                      <div style={{ fontSize:13, fontWeight:600, color:TEXT }}>{ing.name}</div>
-                      <div style={{ fontSize:11, color:TEXT2, marginTop:2 }}>
-                        <span style={{ textDecoration:"line-through" }}>{fmt(ing.prev_price,currency)}</span>
-                        {" → "}
-                        <span style={{ fontWeight:700, color:TEXT }}>{fmt(ing.price,currency)}</span>
-                        {ing.unit_use && <span style={{ color:TEXT2 }}> / {ing.unit_use}</span>}
+                  <div key={ing.id} style={{ padding:"12px 0", borderBottom:`1px solid ${BDR}` }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+                      <div style={{ flex:1, minWidth:0 }}>
+                        <div style={{ fontSize:14, fontWeight:600, color:TEXT }}>{ing.name}</div>
+                        <div style={{ fontSize:12, color:TEXT2, marginTop:2 }}>
+                          <span style={{ textDecoration:"line-through" }}>{fmt(ing.prev_price,currency)}</span>
+                          {" → "}
+                          <span style={{ fontWeight:600, color:TEXT }}>{fmt(ing.price,currency)}</span>
+                          {ing.unit_purchase && <span> / {translateUnit(ing.unit_purchase, lang)}</span>}
+                        </div>
                       </div>
+                      <span style={g.pp(true, false)}>+{d.pct}%</span>
                     </div>
-                    <span style={g.pp(d.up, d.same)}>{d.up ? "+" : "-"}{d.pct}%</span>
+                    {hits.length === 0 ? (
+                      <div style={{ fontSize:12, color:TEXT2, marginTop:6 }}>{lang==="en"?"Not used in any menu dish.":"No se usa en ningún plato del menú."}</div>
+                    ) : (
+                      <div style={{ marginTop:8, background:SURF2, borderRadius:10, padding:"8px 12px", display:"flex", flexDirection:"column", gap:8 }}>
+                        <div style={{ display:"flex", fontSize:11, color:TEXT2, gap:8 }}>
+                          <span style={{ flex:1 }}>{lang==="en"?"Dishes affected":"Platos afectados"}</span>
+                          <span>{lang==="en"?"Cost / portion":"Costo / porción"}</span>
+                          <span style={{ width:52, textAlign:"right" }}>Food cost</span>
+                        </div>
+                        {hits.map(h => {
+                          const over = h.fcAfter != null && h.fcAfter > h.maxFc;
+                          return (
+                            <div key={h.recipe.id}>
+                              <div style={{ display:"flex", alignItems:"baseline", gap:8, fontSize:13 }}>
+                                <span style={{ flex:1, minWidth:0, color:TEXT, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{lang==="en"&&h.recipe.name_en?h.recipe.name_en:h.recipe.name}</span>
+                                <span style={{ color:TEXT2, whiteSpace:"nowrap" }}>{fmt(h.cppBefore,currency)} → <b style={{ color:TEXT, fontWeight:600 }}>{fmt(h.cppAfter,currency)}</b></span>
+                                <span style={{ width:52, textAlign:"right", whiteSpace:"nowrap", fontWeight:600, color: h.fcAfter==null ? TEXT2 : over ? FC_ERR : TEXT }}>{h.fcAfter==null ? "—" : `${h.fcAfter.toFixed(1)}%`}</span>
+                              </div>
+                              {h.crossed && (
+                                <div style={{ fontSize:11, color:FC_ERR, marginTop:2, display:"flex", alignItems:"center", gap:4 }}>
+                                  <i className="ti ti-alert-triangle" aria-hidden="true" style={{ fontSize:12 }}/>
+                                  {lang==="en"
+                                    ? `Went over its ${h.maxFc}% target (was ${h.fcBefore.toFixed(1)}%)`
+                                    : `Pasó su meta de ${h.maxFc}% (estaba en ${h.fcBefore.toFixed(1)}%)`}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
+            {crossedDishes.size > 0 && (
+              <button style={g.btnP} onClick={()=>{ setShowAlerts(false); setPage("recipes"); }}>
+                {lang==="en"?"Review prices in Recipes":"Revisar precios en Recetas"}
+              </button>
+            )}
             <button style={g.btnS} onClick={()=>setShowAlerts(false)}>
               {lang==="en"?"Close":"Cerrar"}
             </button>
@@ -1120,7 +1189,7 @@ function Dashboard() {
           { icon:"ti-basket",       label:lang==="en"?"Ingredients":"Ingredientes",  value:ingredients.length,            sub:lang==="en"?"registered":"registrados",   color:TEXT },
           { icon:"ti-book",         label:lang==="en"?"Menu dishes":"Platos",        value:menuDishes.length,             sub:lang==="en"?"in menu":"en menú",           color:TEXT },
           { icon:"ti-currency-dollar", label:lang==="en"?"Avg cost":"Costo prom.",  value:fmt(avgCost,currency),         sub:lang==="en"?"per portion":"por porción",    color:TEXT },
-          { icon:"ti-trending-up",  label:lang==="en"?"Price alerts":"Alertas",     value:priceUp.length,                sub:lang==="en"?"rose this week":"subieron",   color:priceUp.length>0?FC_ERR:FC_OK, onClick: priceUp.length>0?()=>setShowAlerts(true):null },
+          { icon:"ti-trending-up",  label:lang==="en"?"Price alerts":"Alertas",     value:priceUp.length,                sub: hitDishes.size>0 ? (lang==="en" ? `${hitDishes.size} dish${hitDishes.size===1?"":"es"} affected` : `${hitDishes.size} plato${hitDishes.size===1?"":"s"} afectado${hitDishes.size===1?"":"s"}`) : (lang==="en"?"rose in price":"subieron de precio"), color:priceUp.length>0?FC_ERR:FC_OK, onClick: priceUp.length>0?()=>setShowAlerts(true):null },
         ];
         return (
           <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
@@ -1165,6 +1234,25 @@ function Dashboard() {
                   {unpriced.length > 2 && <span style={{ fontSize:10, color:TEXT2 }}>+{unpriced.length-2} {lang==="en"?"more":"más"}</span>}
                 </div>
                 <i className="ti ti-chevron-right" style={{ fontSize:16, color:"#C7C7CC" }}/>
+              </div>
+            )}
+
+            {/* Price rises that pushed dishes over their food cost target */}
+            {crossedDishes.size > 0 && (
+              <div role="button" tabIndex={0} onKeyDown={e=>{ if(e.key==="Enter"||e.key===" ") setShowAlerts(true); }} style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", gap:12, cursor:"pointer" }} onClick={()=>setShowAlerts(true)}>
+                <i className="ti ti-trending-up" aria-hidden="true" style={{ fontSize:18, color:FC_ERR, flexShrink:0 }}/>
+                <div style={{ flex:1, minWidth:0 }}>
+                  <div style={{ fontSize:14, fontWeight:600, color:TEXT }}>
+                    {lang==="en"
+                      ? `Price rises pushed ${crossedDishes.size} dish${crossedDishes.size===1?"":"es"} over your food cost target`
+                      : `Por subidas de precio, ${crossedDishes.size} plato${crossedDishes.size===1?"":"s"} pas${crossedDishes.size===1?"ó":"aron"} tu meta de food cost`}
+                  </div>
+                  <div style={{ fontSize:12, color:TEXT2, marginTop:2 }}>
+                    {impact.filter(x=>x.crossed>0).slice(0,3).map(x=>x.ing.name).join(", ")}
+                    {" · "}{lang==="en"?"See which dishes":"Ver qué platos"}
+                  </div>
+                </div>
+                <i className="ti ti-chevron-right" aria-hidden="true" style={{ fontSize:16, color:"#C7C7CC" }}/>
               </div>
             )}
 
