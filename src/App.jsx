@@ -514,7 +514,6 @@ const NAV = [
   { id:"invoices",    icon:"ti-receipt",           es:"Facturas",         en:"Invoices" },
   { id:"inventory",   icon:"ti-box",               es:"Inventario",       en:"Inventory" },
   { id:"wastelog",    icon:"ti-trash",             es:"Desperdicio",      en:"Waste Log" },
-  { id:"shopping",    icon:"ti-shopping-cart",     es:"Compras",          en:"Shopping" },
   { id:"sales",       icon:"ti-chart-bar",         es:"Ventas",           en:"Sales" },
 ];
 
@@ -1030,7 +1029,7 @@ function Login() {
 
 // ─── DASHBOARD ───────────────────────────────────────────────────────────────
 function Dashboard() {
-  const { ingredients, recipes, lang, currency, pendingShopping, setPage, shoppingSubmitted, shoppingSubmittedBy, inventoryDate } = useApp();
+  const { ingredients, recipes, lang, currency, setPage, inventoryDate } = useApp();
   const isMobile = useIsMobile();
   const [showAlerts, setShowAlerts] = useState(false);
   const calcs    = recipes.map(r => ({ ...r, ...calcRecipe(r, ingredients, recipes) }));
@@ -1138,26 +1137,6 @@ function Dashboard() {
         </div>
       )}
 
-      {shoppingSubmitted && (
-        <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", gap:12, cursor:"pointer" }} onClick={()=>setPage("shopping")}>
-          <i className="ti ti-shopping-cart" style={{ fontSize:18, color:FC_OK, flexShrink:0 }}/>
-          <div style={{ flex:1, fontSize:13, fontWeight:600, color:FC_OK }}>
-            {lang==="en"?"Shopping list ready to buy!":"¡Lista de compras lista para comprar!"}
-            <span style={{ fontWeight:400, color:TEXT2, marginLeft:6 }}>{lang==="en"?`by ${shoppingSubmittedBy}`:`por ${shoppingSubmittedBy}`}</span>
-          </div>
-          <i className="ti ti-chevron-right" style={{ fontSize:16, color:"#C7C7CC" }}/>
-        </div>
-      )}
-      {!shoppingSubmitted && pendingShopping > 0 && (
-        <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", gap:12, cursor:"pointer" }} onClick={()=>setPage("shopping")}>
-          <i className="ti ti-shopping-cart" style={{ fontSize:18, color:"#9D5D00", flexShrink:0 }}/>
-          <div style={{ flex:1, fontSize:13, fontWeight:600, color:"#9D5D00" }}>
-            {lang==="en"?"Shopping list pending":"Lista de compras pendiente"}
-            <span style={{ fontWeight:400, color:TEXT2, marginLeft:6 }}>{lang==="en"?`${pendingShopping} item${pendingShopping>1?"s":""}`:`${pendingShopping} ítem${pendingShopping>1?"s":""}`}</span>
-          </div>
-          <i className="ti ti-chevron-right" style={{ fontSize:16, color:"#C7C7CC" }}/>
-        </div>
-      )}
 
       {/* ── Inventory countdown banner ── */}
       {inventoryDate && (()=>{
@@ -4787,6 +4766,10 @@ function Sales() {
     });
   }
 
+  const missingTableMsg = () => alert(en
+    ? "Sales cannot be saved yet: the sales table does not exist in the database. Run the file 04-add-sales-reports.sql once in Supabase, then save again."
+    : "Todavía no se pueden guardar las ventas: falta la tabla de ventas en la base de datos. Corre una vez el archivo 04-add-sales-reports.sql en Supabase y vuelve a guardar.");
+
   async function saveReport(row) {
     if (!row.period_start || !row.period_end) { alert(en ? "Choose the start and end dates of the period." : "Elige la fecha de inicio y de fin del período."); return; }
     if (row.period_end < row.period_start) { alert(en ? "The end date is before the start date." : "La fecha final es anterior a la inicial."); return; }
@@ -4794,11 +4777,12 @@ function Sales() {
     if (same && !window.confirm(en
       ? `There is already a report for ${fmtPeriod(row.period_start, row.period_end)}. Replace it with this one?`
       : `Ya hay un reporte para ${fmtPeriod(row.period_start, row.period_end)}. ¿Reemplazarlo con este?`)) return;
+    if (missingTable) { missingTableMsg(); return; }
     setSaving(true);
     const { data, error } = await supabase.from("sales_reports").insert({ ...row, restaurant_id: rid, created_by: currentUser?.name || "" }).select().single();
     if (error) {
       setSaving(false);
-      if (isMissingTable(error)) { setMissingTable(true); return; }
+      if (isMissingTable(error)) { setMissingTable(true); missingTableMsg(); return; }
       alert((en ? "Could not save: " : "No se pudo guardar: ") + error.message);
       return;
     }
@@ -4905,10 +4889,10 @@ function Sales() {
                   : "Sube el reporte de ventas de tu sistema (Square u otro) en CSV o Excel. Si es el reporte por artículo, ChefCost también sabe cuántos vendiste de cada plato. Solo se guardan los totales: nada de clientes, tarjetas ni teléfonos."}
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button style={g.btnP} onClick={() => fileRef.current?.click()} disabled={missingTable}>
+              <button style={g.btnP} onClick={() => fileRef.current?.click()}>
                 <i className="ti ti-upload" aria-hidden="true"/>{en ? "Upload report" : "Subir reporte"}
               </button>
-              <button style={g.btnS} disabled={missingTable} onClick={() => { const t = new Date(); const [a, b] = monthBounds(`${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-01`); setManual({ start: a, end: b, net: "" }); }}>
+              <button style={g.btnS} onClick={() => { const t = new Date(); const [a, b] = monthBounds(`${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-01`); setManual({ start: a, end: b, net: "" }); }}>
                 <i className="ti ti-pencil" aria-hidden="true"/>{en ? "Type the total" : "Escribir el total"}
               </button>
               <input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls,text/csv" style={{ display: "none" }} onChange={onFile}/>
@@ -5648,7 +5632,6 @@ const MOBILE_NAV_ITEMS = [
 const MORE_ITEMS = [
   { id:"ingredients", icon:"ti-basket",       es:"Ingredientes", en:"Ingredients" },
   { id:"wastelog",    icon:"ti-trash",        es:"Desperdicio",  en:"Waste Log" },
-  { id:"shopping",    icon:"ti-shopping-cart",es:"Compras",      en:"Shopping" },
   { id:"sales",       icon:"ti-chart-bar",    es:"Ventas",       en:"Sales" },
   { id:"settings",    icon:"ti-settings",     es:"Configuración",en:"Settings" },
 ];
