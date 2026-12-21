@@ -72,7 +72,7 @@ Order Guide specifics: par levels are stored in the browser's localStorage (`che
 - The AI proxy Worker accepts requests from anyone unless its code checks the origin or a token (unverified); an open proxy can spend the Anthropic credit.
 - Billing has no payment flow: Upgrade buttons only show an alert, `restaurants.plan` is changed by hand, and trials never expire. In-app prices ($19 Starter / $49 Pro) differ from the landing page ($29); Hector has not decided which is right.
 - `src/App.jsx` is a single 5,000-line file; splitting it is a good future task but needs a plan.
-- Two Vercel hostnames have appeared (`chef-cost-app-woad.vercel.app` and `patty-hustle.vercel.app`); ask which is production.
+- Production URL is still unconfirmed. Checked 2026-12-20: `patty-hustle.vercel.app` is a different site (Patty Hustle's Next.js website, not ChefCost); `chef-cost-app-woad.vercel.app` serves an OLD ChefCost build (neon green #39ff6a theme), so it does not track `main`. Ask Hector for the URL he and his customers use before checking a deploy.
 
 ## More context
 
