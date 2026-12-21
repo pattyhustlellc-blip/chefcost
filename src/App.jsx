@@ -44,7 +44,7 @@ function translateUnit(unit, toLang){
   if(toLang==="en"){const i=UNITS_ES.indexOf(unit);return i>=0?UNITS_EN[i]:unit;}
   else{const i=UNITS_EN.indexOf(unit);return i>=0?UNITS_ES[i]:unit;}
 }
-const ROLE_COLORS = { admin: ACCENT, chef: "#EF9F27", employee: "#378ADD" };
+const ROLE_COLORS = { admin: ACCENT, chef: "#9D5D00", employee: "#0062CC" };
 
 // ─── UI TRANSLATIONS ─────────────────────────────────────────────────────────
 const UI = {
@@ -104,7 +104,7 @@ const UI = {
   lastCountSaved:{es:"Último conteo guardado.",en:"Last count saved."}, noInventoryYet:{es:"Sin inventario registrado.",en:"No inventory recorded yet."},
   startCount:{es:"Iniciar conteo",en:"Start count"}, countInProgress:{es:"Conteo en curso",en:"Count in progress"},
   totalValue:{es:"Valor total",en:"Total value"}, counted:{es:"Contados",en:"Counted"}, outOfStock:{es:"Agotados",en:"Out of stock"},
-  newCount:{es:"Nuevo conteo",en:"New count"}, sealedPacks:{es:"📦 Empaques cerrados",en:"📦 Sealed packs"}, loosePacks:{es:"🔓 Sueltas",en:"🔓 Loose units"},
+  newCount:{es:"Nuevo conteo",en:"New count"}, sealedPacks:{es:"Empaques cerrados",en:"Sealed packs"}, loosePacks:{es:"Sueltas",en:"Loose units"},
   valueCol:{es:"Valor",en:"Value"}, startFirstCount:{es:"Iniciar primer conteo",en:"Start first count"},
   // Shopping
   totalItems:{es:"Total ítems",en:"Total items"}, pending:{es:"Pendientes",en:"Pending"}, alreadyBought:{es:"Ya comprado",en:"Already bought"},
@@ -123,10 +123,10 @@ function t(key, lang) { return (UI[key] && UI[key][lang]) || (UI[key] && UI[key]
 
 
 const CAT_ING = [
-  { id:"carnes",      label:"Carnes & Proteínas", label_en:"Meat & Protein",     color:"#E24B4A" },
-  { id:"lacteos",     label:"Lácteos",             label_en:"Dairy",              color:"#378ADD" },
+  { id:"carnes",      label:"Carnes & Proteínas", label_en:"Meat & Protein",     color:"#C42B1C" },
+  { id:"lacteos",     label:"Lácteos",             label_en:"Dairy",              color:"#0062CC" },
   { id:"vegetales",   label:"Vegetales & Frutas",  label_en:"Vegetables & Fruit", color:ACCENT    },
-  { id:"panaderia",   label:"Panadería & Granos",  label_en:"Bakery & Grains",    color:"#EF9F27" },
+  { id:"panaderia",   label:"Panadería & Granos",  label_en:"Bakery & Grains",    color:"#9D5D00" },
   { id:"condimentos", label:"Condimentos & Salsas",label_en:"Condiments & Sauces",color:"#C084FC" },
   { id:"aceites",     label:"Aceites & Líquidos",  label_en:"Oils & Liquids",     color:"#38BDF8" },
   { id:"otros",       label:"Otros",               label_en:"Other",              color:TEXT2     },
@@ -179,7 +179,7 @@ function ToastProvider({ children }) {
     setToasts(p=>[...p, {id, msg, type}]);
     setTimeout(()=>setToasts(p=>p.filter(t=>t.id!==id)), 3000);
   }
-  const colors = { success:{bg:SURF,border:FC_OK,icon:"ti-check",color:FC_OK}, error:{bg:SURF,border:FC_ERR,icon:"ti-x",color:FC_ERR}, info:{bg:SURF,border:"#378ADD",icon:"ti-info-circle",color:"#378ADD"} };
+  const colors = { success:{bg:SURF,border:FC_OK,icon:"ti-check",color:FC_OK}, error:{bg:SURF,border:FC_ERR,icon:"ti-x",color:FC_ERR}, info:{bg:SURF,border:"#0062CC",icon:"ti-info-circle",color:"#0062CC"} };
   return (
     <ToastCtx.Provider value={showToast}>
       {children}
@@ -462,21 +462,21 @@ function mType(p)  { return p >= 65 ? "ok"   : p >= 45 ? "warn"    : "err";     
 // ─── shared styles ──────────────────────────────────────────────────────────
 const g = {
   card:  { background:SURF,  border:`1px solid ${BDR}`, borderRadius:12, overflow:"hidden" },
-  th:    { padding:"8px 12px", textAlign:"left", fontSize:10, fontWeight:600, color:TEXT2, borderBottom:`1px solid ${BDR}`, background:SURF2, letterSpacing:0.5, textTransform:"uppercase", whiteSpace:"nowrap" },
-  td:    { padding:"9px 12px", color:TEXT, borderBottom:`1px solid ${BDR}`, verticalAlign:"middle", fontSize:12 },
+  th:    { padding:"10px 12px", textAlign:"left", fontSize:12, fontWeight:500, color:TEXT2, borderBottom:`1px solid ${BDR}`, background:SURF, whiteSpace:"nowrap" },
+  td:    { padding:"11px 12px", color:TEXT, borderBottom:`1px solid ${BDR}`, verticalAlign:"middle", fontSize:13 },
   inp:   { background:SURF, border:"1px solid #D1D1D6", borderRadius:10, padding:"9px 12px", color:TEXT, fontSize:window.innerWidth<768?16:13, outline:"none", width:"100%", fontFamily:"-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif" },
   sel:   { background:SURF, border:"1px solid #D1D1D6", borderRadius:10, padding:"9px 10px", color:TEXT, fontSize:window.innerWidth<768?16:13, outline:"none", fontFamily:"-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif" },
   btnP:  { background:ACCENT, color:"#fff", border:"none", borderRadius:999, padding:"9px 18px", fontSize:13, fontWeight:600, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:6, minHeight:44 },
   btnS:  { background:"rgba(120,120,128,0.12)", color:TEXT, border:"none", borderRadius:999, padding:"9px 18px", fontSize:13, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:6, minHeight:44 },
   btnI:  { background:"rgba(120,120,128,0.12)", color:TEXT, border:"none", borderRadius:8, padding:"6px 12px", fontSize:12, fontWeight:500, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:5, minHeight:36 },
   btnD:  { background:"rgba(200,49,43,0.10)", color:ACCENT, border:"none", borderRadius:8, padding:"6px 12px", fontSize:12, fontWeight:500, cursor:"pointer", display:"inline-flex", alignItems:"center", gap:5, minHeight:36 },
-  badge: (t) => { const m={ok:{bg:"rgba(15,123,15,0.1)",c:FC_OK},warn:{bg:"rgba(157,93,0,0.1)",c:FC_WARN},err:{bg:"rgba(196,43,28,0.1)",c:FC_ERR},info:{bg:"rgba(55,138,221,0.1)",c:"#378ADD"},gray:{bg:SURF2,c:TEXT2}}; const v=m[t]||m.gray; return {display:"inline-flex",alignItems:"center",gap:4,background:v.bg,color:v.c,fontSize:10,padding:"2px 8px",borderRadius:99,fontWeight:600,whiteSpace:"nowrap"}; },
-  catH:  (c) => ({ display:"flex",alignItems:"center",gap:8,padding:"9px 14px",background:`${c}11`,borderBottom:`1px solid ${BDR}`,fontSize:11,fontWeight:700,color:c,letterSpacing:0.5,textTransform:"uppercase" }),
+  badge: (t) => { const m={ok:{bg:"rgba(15,123,15,0.1)",c:FC_OK},warn:{bg:"rgba(157,93,0,0.1)",c:FC_WARN},err:{bg:"rgba(196,43,28,0.1)",c:FC_ERR},info:{bg:"rgba(0,98,204,0.1)",c:"#0062CC"},gray:{bg:SURF2,c:TEXT2}}; const v=m[t]||m.gray; return {display:"inline-flex",alignItems:"center",gap:4,background:v.bg,color:v.c,fontSize:11,padding:"2px 8px",borderRadius:99,fontWeight:600,whiteSpace:"nowrap"}; },
+  catH:  (c) => ({ display:"flex",alignItems:"center",gap:10,padding:"12px 16px",background:SURF,borderBottom:`1px solid ${BDR}`,fontSize:15,fontWeight:600,color:TEXT }),
   modal: { position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",display:"flex",alignItems:window.innerWidth<768?"flex-end":"center",justifyContent:"center",zIndex:999,padding:window.innerWidth<768?0:16 },
   mbox:  { background:SURF,border:`1px solid ${BDR}`,borderRadius:window.innerWidth<768?"14px 14px 0 0":"14px",padding:window.innerWidth<768?20:24,width:window.innerWidth<768?"100%":560,maxWidth:"100vw",maxHeight:window.innerWidth<768?"92vh":"92vh",overflowY:"auto",display:"flex",flexDirection:"column",gap:14,boxShadow:"0 8px 32px rgba(0,0,0,0.12)" },
   lbl:   { fontSize:12, color:TEXT2, fontWeight:500 },
   avt:   (c) => ({ width:34,height:34,borderRadius:"50%",background:`${c}18`,border:`1.5px solid ${c}44`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,color:c,flexShrink:0 }),
-  pp:    (up,same) => ({ display:"inline-flex",alignItems:"center",gap:3,fontSize:10,padding:"2px 7px",borderRadius:99,fontWeight:600,background:same?SURF2:up?"rgba(196,43,28,0.08)":"rgba(15,123,15,0.08)",color:same?TEXT2:up?FC_ERR:FC_OK }),
+  pp:    (up,same) => ({ display:"inline-flex",alignItems:"center",gap:3,fontSize:11,padding:"2px 8px",borderRadius:99,fontWeight:600,background:same?SURF2:up?"rgba(196,43,28,0.08)":"rgba(15,123,15,0.08)",color:same?TEXT2:up?FC_ERR:FC_OK }),
 };
 
 const NAV = [
@@ -608,7 +608,7 @@ function Register({ onBack }) {
           {stepBar}
 
           {err && (
-            <div style={{ background:"rgba(226,75,74,0.1)", border:"1px solid rgba(226,75,74,0.25)", borderRadius:8, padding:"9px 13px", fontSize:12, color:"#E24B4A" }}>
+            <div style={{ background:"rgba(196,43,28,0.1)", border:"1px solid rgba(196,43,28,0.25)", borderRadius:8, padding:"9px 13px", fontSize:12, color:"#C42B1C" }}>
               <i className="ti ti-alert-circle" style={{ marginRight:6 }}/>{err}
             </div>
           )}
@@ -781,7 +781,7 @@ function Onboarding({ onDone }) {
         {/* STEP 1 — Welcome */}
         {step === 1 && (
           <div style={{ textAlign:"center" }}>
-            <div style={{ fontSize:48, marginBottom:12 }}>👨‍🍳</div>
+            <div aria-hidden="true" style={{ width:72, height:72, borderRadius:20, background:"rgba(200,49,43,0.10)", display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 12px" }}><i className="ti ti-chef-hat" style={{ fontSize:38, color:ACCENT }}/></div>
             <div style={{ fontSize:20, fontWeight:700, color:TEXT, marginBottom:8 }}>
               {isEs ? "¡Bienvenido a ChefCost!" : "Welcome to ChefCost!"}
             </div>
@@ -861,7 +861,7 @@ function Onboarding({ onDone }) {
         {/* STEP 3 — Go create a recipe */}
         {step === 3 && (
           <div style={{ textAlign:"center" }}>
-            <div style={{ fontSize:40, marginBottom:12 }}>📖</div>
+            <div aria-hidden="true" style={{ width:72, height:72, borderRadius:20, background:"rgba(200,49,43,0.10)", display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 12px" }}><i className="ti ti-book" style={{ fontSize:38, color:ACCENT }}/></div>
             <div style={{ fontSize:18, fontWeight:700, color:TEXT, marginBottom:8 }}>
               {isEs ? "¡Perfecto! Ahora una receta" : "Great! Now create a recipe"}
             </div>
@@ -882,7 +882,7 @@ function Onboarding({ onDone }) {
         {/* STEP 4 — Done */}
         {step === 4 && (
           <div style={{ textAlign:"center" }}>
-            <div style={{ fontSize:48, marginBottom:12 }}>🎉</div>
+            <div aria-hidden="true" style={{ width:72, height:72, borderRadius:20, background:"rgba(200,49,43,0.10)", display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 12px" }}><i className="ti ti-confetti" style={{ fontSize:38, color:ACCENT }}/></div>
             <div style={{ fontSize:20, fontWeight:700, color:TEXT, marginBottom:8 }}>
               {isEs ? "¡Todo listo!" : "You're all set!"}
             </div>
@@ -952,7 +952,7 @@ function Login() {
           </div>
 
           {err && (
-            <div style={{ background:"rgba(226,75,74,0.1)", border:"1px solid rgba(226,75,74,0.25)", borderRadius:8, padding:"9px 13px", fontSize:12, color:"#E24B4A" }}>
+            <div style={{ background:"rgba(196,43,28,0.1)", border:"1px solid rgba(196,43,28,0.25)", borderRadius:8, padding:"9px 13px", fontSize:12, color:"#C42B1C" }}>
               <i className="ti ti-alert-circle" style={{ marginRight:6 }}/>{err}
             </div>
           )}
@@ -1035,7 +1035,7 @@ function Dashboard() {
                 <i className="ti ti-trending-up" style={{ fontSize:18, color:FC_ERR }}/>
                 <span style={{ fontSize:15, fontWeight:700, color:TEXT }}>{lang==="en"?"Price Alerts":"Alertas de Precio"}</span>
               </div>
-              <button onClick={()=>setShowAlerts(false)} style={{ background:"none", border:"none", cursor:"pointer", fontSize:18, color:TEXT2, padding:4 }}>✕</button>
+              <button onClick={()=>setShowAlerts(false)} aria-label={lang==="en"?"Close":"Cerrar"} style={{ ...g.btnI, width:32, height:32, minHeight:32, padding:0, justifyContent:"center", borderRadius:"50%" }}><i className="ti ti-x" style={{ fontSize:16 }}/></button>
             </div>
             <div style={{ fontSize:12, color:TEXT2 }}>
               {lang==="en"
@@ -1052,7 +1052,7 @@ function Dashboard() {
                       <div style={{ fontSize:11, color:TEXT2, marginTop:2 }}>
                         <span style={{ textDecoration:"line-through" }}>{fmt(ing.prev_price,currency)}</span>
                         {" → "}
-                        <span style={{ fontWeight:700, color:ACCENT }}>{fmt(ing.price,currency)}</span>
+                        <span style={{ fontWeight:700, color:TEXT }}>{fmt(ing.price,currency)}</span>
                         {ing.unit_use && <span style={{ color:TEXT2 }}> / {ing.unit_use}</span>}
                       </div>
                     </div>
@@ -1069,23 +1069,23 @@ function Dashboard() {
       )}
 
       {shoppingSubmitted && (
-        <div style={{ background:"rgba(15,123,15,0.06)", border:`1px solid rgba(15,123,15,0.25)`, borderRadius:10, padding:"11px 16px", display:"flex", alignItems:"center", gap:10, cursor:"pointer" }} onClick={()=>setPage("shopping")}>
+        <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", gap:12, cursor:"pointer" }} onClick={()=>setPage("shopping")}>
           <i className="ti ti-shopping-cart" style={{ fontSize:18, color:FC_OK, flexShrink:0 }}/>
           <div style={{ flex:1, fontSize:13, fontWeight:600, color:FC_OK }}>
             {lang==="en"?"Shopping list ready to buy!":"¡Lista de compras lista para comprar!"}
             <span style={{ fontWeight:400, color:TEXT2, marginLeft:6 }}>{lang==="en"?`by ${shoppingSubmittedBy}`:`por ${shoppingSubmittedBy}`}</span>
           </div>
-          <i className="ti ti-chevron-right" style={{ fontSize:14, color:FC_OK }}/>
+          <i className="ti ti-chevron-right" style={{ fontSize:16, color:"#C7C7CC" }}/>
         </div>
       )}
       {!shoppingSubmitted && pendingShopping > 0 && (
-        <div style={{ background:"rgba(239,159,39,0.06)", border:"1px solid rgba(239,159,39,0.3)", borderRadius:10, padding:"11px 16px", display:"flex", alignItems:"center", gap:10, cursor:"pointer" }} onClick={()=>setPage("shopping")}>
-          <i className="ti ti-shopping-cart" style={{ fontSize:18, color:"#EF9F27", flexShrink:0 }}/>
-          <div style={{ flex:1, fontSize:13, fontWeight:600, color:"#EF9F27" }}>
+        <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", gap:12, cursor:"pointer" }} onClick={()=>setPage("shopping")}>
+          <i className="ti ti-shopping-cart" style={{ fontSize:18, color:"#9D5D00", flexShrink:0 }}/>
+          <div style={{ flex:1, fontSize:13, fontWeight:600, color:"#9D5D00" }}>
             {lang==="en"?"Shopping list pending":"Lista de compras pendiente"}
             <span style={{ fontWeight:400, color:TEXT2, marginLeft:6 }}>{lang==="en"?`${pendingShopping} item${pendingShopping>1?"s":""}`:`${pendingShopping} ítem${pendingShopping>1?"s":""}`}</span>
           </div>
-          <i className="ti ti-chevron-right" style={{ fontSize:14, color:"#EF9F27" }}/>
+          <i className="ti ti-chevron-right" style={{ fontSize:16, color:"#C7C7CC" }}/>
         </div>
       )}
 
@@ -1097,20 +1097,18 @@ function Dashboard() {
         const days = Math.round(diffMs / 86400000);
         if (days < 0) return null; // past date, don't show
         const isToday = days === 0;
-        const color = isToday ? "#C8312B" : days <= 3 ? "#EF9F27" : "#378ADD";
-        const bgColor = isToday ? "rgba(200,49,43,0.06)" : days <= 3 ? "rgba(239,159,39,0.06)" : "rgba(55,138,221,0.06)";
-        const borderColor = isToday ? "rgba(200,49,43,0.3)" : days <= 3 ? "rgba(239,159,39,0.3)" : "rgba(55,138,221,0.3)";
+        const color = isToday ? ACCENT : days <= 3 ? FC_WARN : TEXT;
         return (
-          <div style={{ background:bgColor, border:`1px solid ${borderColor}`, borderRadius:10, padding:"11px 16px", display:"flex", alignItems:"center", gap:10, cursor:"pointer" }} onClick={()=>setPage("inventory")}>
-            <i className="ti ti-calendar-event" style={{ fontSize:18, color, flexShrink:0 }}/>
-            <div style={{ flex:1, fontSize:13, fontWeight:600, color }}>
+          <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", gap:12, cursor:"pointer" }} onClick={()=>setPage("inventory")}>
+            <i className="ti ti-calendar-event" style={{ fontSize:20, color:isToday?ACCENT:days<=3?FC_WARN:ACCENT, flexShrink:0 }}/>
+            <div style={{ flex:1, fontSize:14, fontWeight:600, color }}>
               {isToday
-                ? (lang==="en"?"📋 Today is inventory day!":"📋 ¡Hoy es día de inventario!")
+                ? (lang==="en"?"Today is inventory day":"Hoy es día de inventario")
                 : (lang==="en"
-                    ? `📋 ${days} day${days===1?"":"s"} until inventory`
-                    : `📋 Faltan ${days} día${days===1?"":"s"} para inventario`)}
+                    ? `${days} day${days===1?"":"s"} until inventory`
+                    : `Faltan ${days} día${days===1?"":"s"} para inventario`)}
             </div>
-            <i className="ti ti-chevron-right" style={{ fontSize:14, color }}/>
+            <i className="ti ti-chevron-right" style={{ fontSize:16, color:"#C7C7CC" }}/>
           </div>
         );
       })()}
@@ -1121,26 +1119,27 @@ function Dashboard() {
         const kpis = [
           { icon:"ti-basket",       label:lang==="en"?"Ingredients":"Ingredientes",  value:ingredients.length,            sub:lang==="en"?"registered":"registrados",   color:TEXT },
           { icon:"ti-book",         label:lang==="en"?"Menu dishes":"Platos",        value:menuDishes.length,             sub:lang==="en"?"in menu":"en menú",           color:TEXT },
-          { icon:"ti-currency-dollar", label:lang==="en"?"Avg cost":"Costo prom.",  value:fmt(avgCost,currency),         sub:lang==="en"?"per portion":"por porción",    color:"#EF9F27" },
+          { icon:"ti-currency-dollar", label:lang==="en"?"Avg cost":"Costo prom.",  value:fmt(avgCost,currency),         sub:lang==="en"?"per portion":"por porción",    color:TEXT },
           { icon:"ti-trending-up",  label:lang==="en"?"Price alerts":"Alertas",     value:priceUp.length,                sub:lang==="en"?"rose this week":"subieron",   color:priceUp.length>0?FC_ERR:FC_OK, onClick: priceUp.length>0?()=>setShowAlerts(true):null },
         ];
         return (
           <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
             <div style={{ display:"grid", gridTemplateColumns:`repeat(${isMobile?2:4},1fr)`, gap:8 }}>
               {kpis.map((s,i) => (
-                <div key={i} onClick={s.onClick||undefined} style={{ background:SURF, border:`1px solid ${s.onClick?FC_ERR:BDR}`, borderRadius:10, padding:"12px 14px", cursor:s.onClick?"pointer":"default", transition:"box-shadow 0.15s" }} onMouseEnter={e=>{ if(s.onClick) e.currentTarget.style.boxShadow="0 2px 8px rgba(196,43,28,0.15)"; }} onMouseLeave={e=>{ e.currentTarget.style.boxShadow="none"; }}>
+                <div key={i} onClick={s.onClick||undefined} role={s.onClick?"button":undefined} tabIndex={s.onClick?0:undefined} onKeyDown={s.onClick?(e=>{ if(e.key==="Enter"||e.key===" ") s.onClick(); }):undefined} style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"14px 16px", cursor:s.onClick?"pointer":"default", position:"relative" }}>
                   <div style={{ display:"flex", alignItems:"center", gap:6, marginBottom:6 }}>
-                    <i className={`ti ${s.icon}`} style={{ fontSize:14, color:s.color }}/>
-                    <span style={{ fontSize:10, color:TEXT2, fontWeight:600, textTransform:"uppercase", letterSpacing:0.4 }}>{s.label}</span>
+                    <i className={`ti ${s.icon}`} aria-hidden="true" style={{ fontSize:15, color:TEXT2 }}/>
+                    <span style={{ fontSize:13, color:TEXT2 }}>{s.label}</span>
+                    {s.onClick && <i className="ti ti-chevron-right" aria-hidden="true" style={{ fontSize:15, color:"#C7C7CC", marginLeft:"auto" }}/>}
                   </div>
-                  <div style={{ fontSize:24, fontWeight:700, color:s.color, lineHeight:1 }}>{s.value}</div>
-                  <div style={{ fontSize:10, color:TEXT2, marginTop:4 }}>{s.sub}</div>
+                  <div style={{ fontSize:26, fontWeight:700, color:s.color, lineHeight:1.1 }}>{s.value}</div>
+                  <div style={{ fontSize:12, color:TEXT2, marginTop:4 }}>{s.sub}</div>
                 </div>
               ))}
             </div>
             {/* Unpriced recipes alert banner */}
             {unpriced.length > 0 && (
-              <div style={{ background:"rgba(200,49,43,0.05)", border:`1px solid rgba(200,49,43,0.25)`, borderRadius:10, padding:"10px 16px", display:"flex", alignItems:"center", gap:10, cursor:"pointer" }} onClick={()=>setPage("recipes")}>
+              <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", gap:12, cursor:"pointer" }} onClick={()=>setPage("recipes")}>
                 <i className="ti ti-tag-off" style={{ fontSize:16, color:ACCENT, flexShrink:0 }}/>
                 <div style={{ flex:1 }}>
                   <span style={{ fontSize:13, fontWeight:600, color:ACCENT }}>
@@ -1165,13 +1164,13 @@ function Dashboard() {
                   })}
                   {unpriced.length > 2 && <span style={{ fontSize:10, color:TEXT2 }}>+{unpriced.length-2} {lang==="en"?"more":"más"}</span>}
                 </div>
-                <i className="ti ti-chevron-right" style={{ fontSize:14, color:ACCENT }}/>
+                <i className="ti ti-chevron-right" style={{ fontSize:16, color:"#C7C7CC" }}/>
               </div>
             )}
 
             {/* Food cost target alert banner */}
             {offTarget.length > 0 && (
-              <div style={{ background:"rgba(200,49,43,0.04)", border:`1px solid rgba(200,49,43,0.2)`, borderRadius:10, padding:"10px 16px", display:"flex", alignItems:"center", gap:10, cursor:"pointer" }} onClick={()=>setPage("recipes")}>
+              <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", gap:12, cursor:"pointer" }} onClick={()=>setPage("recipes")}>
                 <i className="ti ti-percentage" style={{ fontSize:16, color:ACCENT, flexShrink:0 }}/>
                 <div style={{ flex:1 }}>
                   <span style={{ fontSize:13, fontWeight:600, color:ACCENT }}>
@@ -1195,7 +1194,7 @@ function Dashboard() {
                   })}
                   {offTarget.length > 2 && <span style={{ fontSize:10, color:TEXT2 }}>+{offTarget.length-2} {lang==="en"?"more":"más"}</span>}
                 </div>
-                <i className="ti ti-chevron-right" style={{ fontSize:14, color:ACCENT }}/>
+                <i className="ti ti-chevron-right" style={{ fontSize:16, color:"#C7C7CC" }}/>
               </div>
             )}
           </div>
@@ -1205,28 +1204,28 @@ function Dashboard() {
       {/* ── Hero card: top dish ── */}
       {topDish && (
         <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, overflow:"hidden" }}>
-          <div style={{ padding:"10px 16px", borderBottom:`1px solid ${BDR}`, background:SURF2, display:"flex", alignItems:"center", gap:8 }}>
-            <i className="ti ti-award" style={{ fontSize:15, color:ACCENT }}/>
-            <span style={{ fontSize:12, fontWeight:700, color:TEXT, letterSpacing:0.3 }}>
-              {lang==="en"?"TOP PERFORMER":"MEJOR PLATO"}
+          <div style={{ padding:"14px 16px 12px", borderBottom:`1px solid ${BDR}`, background:SURF, display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
+            <i className="ti ti-award" aria-hidden="true" style={{ fontSize:18, color:ACCENT }}/>
+            <span style={{ fontSize:16, fontWeight:600, color:TEXT }}>
+              {lang==="en"?"Top performer":"Mejor plato"}
             </span>
-            <span style={{ fontSize:10, color:TEXT2, marginLeft:4 }}>{lang==="en"?"highest margin this week":"mayor margen esta semana"}</span>
+            <span style={{ fontSize:13, color:TEXT2 }}>{lang==="en"?"Highest margin on the menu":"Mayor margen del menú"}</span>
           </div>
           <div style={{ padding:16, display:"flex", flexDirection: isMobile?"column":"row", gap:16, alignItems: isMobile?"stretch":"center" }}>
             {/* Dish name + stats */}
             <div style={{ flex:1, display:"flex", flexDirection:"column", gap:8 }}>
-              <div style={{ fontSize:18, fontWeight:800, color:TEXT }}>{lang==="en"&&topDish.name_en?topDish.name_en:topDish.name}</div>
+              <div style={{ fontSize:20, fontWeight:700, color:TEXT }}>{lang==="en"&&topDish.name_en?topDish.name_en:topDish.name}</div>
               <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
-                <div style={{ background:SURF2, border:`1px solid ${BDR}`, borderRadius:8, padding:"8px 14px", textAlign:"center" }}>
-                  <div style={{ fontSize:10, color:TEXT2, marginBottom:2 }}>{lang==="en"?"Cost/portion":"Costo/porción"}</div>
+                <div style={{ background:SURF2, borderRadius:10, padding:"8px 14px", textAlign:"center", minWidth:96 }}>
+                  <div style={{ fontSize:12, color:TEXT2, marginBottom:2 }}>{lang==="en"?"Cost/portion":"Costo/porción"}</div>
                   <div style={{ fontSize:17, fontWeight:700, color:TEXT }}>{fmt(topDish.cpp,currency)}</div>
                 </div>
-                <div style={{ background:SURF2, border:`1px solid ${BDR}`, borderRadius:8, padding:"8px 14px", textAlign:"center" }}>
-                  <div style={{ fontSize:10, color:TEXT2, marginBottom:2 }}>{lang==="en"?"Sell price":"Precio venta"}</div>
+                <div style={{ background:SURF2, borderRadius:10, padding:"8px 14px", textAlign:"center", minWidth:96 }}>
+                  <div style={{ fontSize:12, color:TEXT2, marginBottom:2 }}>{lang==="en"?"Sell price":"Precio venta"}</div>
                   <div style={{ fontSize:17, fontWeight:700, color:TEXT }}>{fmt(parseFloat(topDish.selling_price),currency)}</div>
                 </div>
-                <div style={{ background:SURF2, border:`1px solid ${BDR}`, borderRadius:8, padding:"8px 14px", textAlign:"center" }}>
-                  <div style={{ fontSize:10, color:TEXT2, marginBottom:2 }}>{lang==="en"?"Profit":"Ganancia"}</div>
+                <div style={{ background:SURF2, borderRadius:10, padding:"8px 14px", textAlign:"center", minWidth:96 }}>
+                  <div style={{ fontSize:12, color:TEXT2, marginBottom:2 }}>{lang==="en"?"Profit":"Ganancia"}</div>
                   <div style={{ fontSize:17, fontWeight:700, color:FC_OK }}>{fmt(topDish.selling_price - topDish.cpp,currency)}</div>
                 </div>
               </div>
@@ -1234,15 +1233,15 @@ function Dashboard() {
             {/* Food cost % gauge */}
             <div style={{ minWidth:180, display:"flex", flexDirection:"column", gap:8 }}>
               <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline" }}>
-                <span style={{ fontSize:11, color:TEXT2, fontWeight:600 }}>{lang==="en"?"Food cost %":"% Costo alimento"}</span>
+                <span style={{ fontSize:13, color:TEXT2 }}>{lang==="en"?"Food cost %":"% Costo alimento"}</span>
                 <span style={{ fontSize:20, fontWeight:800, color:fcColor }}>{fcPct.toFixed(1)}%</span>
               </div>
               <div style={{ background:BDR, borderRadius:99, height:8, overflow:"hidden" }}>
                 <div style={{ width:`${fcBarW}%`, height:"100%", background:fcColor, borderRadius:99, transition:"width 0.6s ease" }}/>
               </div>
-              <div style={{ display:"flex", justifyContent:"space-between", fontSize:10, color:TEXT2 }}>
+              <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, color:TEXT2 }}>
                 <span>0%</span>
-                <span style={{ color:FC_OK }}>≤30% ✓</span>
+                <span style={{ color:FC_OK }}>{lang==="en"?"Target ≤30%":"Meta ≤30%"}</span>
                 <span>100%</span>
               </div>
               <div style={{ ...g.badge(fcPct<=30?"ok":fcPct<=40?"warn":"err"), alignSelf:"flex-start", fontSize:11, padding:"4px 10px" }}>
@@ -1259,10 +1258,10 @@ function Dashboard() {
 
       {/* ── Menu table ── */}
       <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, overflow:"hidden" }}>
-        <div style={{ padding:"10px 16px", borderBottom:`1px solid ${BDR}`, background:SURF2, display:"flex", alignItems:"center", gap:8 }}>
-          <i className="ti ti-chef-hat" style={{ fontSize:15, color:ACCENT }}/>
-          <span style={{ fontSize:12, fontWeight:700, color:TEXT, letterSpacing:0.3 }}>
-            {lang==="en"?"MENU — by margin":"MENÚ — por margen"}
+        <div style={{ padding:"14px 16px 12px", borderBottom:`1px solid ${BDR}`, background:SURF, display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
+          <i className="ti ti-chef-hat" aria-hidden="true" style={{ fontSize:18, color:ACCENT }}/>
+          <span style={{ fontSize:16, fontWeight:600, color:TEXT }}>
+            {lang==="en"?"Menu by margin":"Menú por margen"}
           </span>
         </div>
         {isMobile ? (
@@ -1272,13 +1271,13 @@ function Dashboard() {
               const fc = r.selling_price > 0 ? (r.cpp / r.selling_price) * 100 : 0;
               return (
                 <div key={r.id} style={{ padding:"12px 16px", borderBottom:`1px solid ${BDR}`, display:"flex", alignItems:"center", gap:12 }}>
-                  <div style={{ width:24, height:24, borderRadius:"50%", background:`${ACCENT}12`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:11, fontWeight:700, color:ACCENT, flexShrink:0 }}>{idx+1}</div>
+                  <div style={{ width:26, height:26, borderRadius:"50%", background:SURF2, display:"flex", alignItems:"center", justifyContent:"center", fontSize:12, fontWeight:600, color:TEXT2, flexShrink:0 }}>{idx+1}</div>
                   <div style={{ flex:1, minWidth:0 }}>
                     <div style={{ fontSize:13, fontWeight:600, color:TEXT, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{lang==="en"&&r.name_en?r.name_en:r.name}</div>
                     <div style={{ display:"flex", gap:10, marginTop:4, flexWrap:"wrap" }}>
-                      <span style={{ fontSize:11, color:TEXT2 }}>{lang==="en"?"Cost":"Costo"}: <b style={{ color:TEXT }}>{fmt(r.cpp,currency)}</b></span>
-                      <span style={{ fontSize:11, color:TEXT2 }}>{lang==="en"?"Price":"Precio"}: <b style={{ color:TEXT }}>{fmt(parseFloat(r.selling_price),currency)}</b></span>
-                      <span style={{ fontSize:11, color:TEXT2 }}>FC: <b style={{ color:fc<=30?FC_OK:fc<=40?FC_WARN:FC_ERR }}>{fc.toFixed(1)}%</b></span>
+                      <span style={{ fontSize:12, color:TEXT2 }}>{lang==="en"?"Cost":"Costo"}: <b style={{ color:TEXT }}>{fmt(r.cpp,currency)}</b></span>
+                      <span style={{ fontSize:12, color:TEXT2 }}>{lang==="en"?"Price":"Precio"}: <b style={{ color:TEXT }}>{fmt(parseFloat(r.selling_price),currency)}</b></span>
+                      <span style={{ fontSize:12, color:TEXT2 }}>FC: <b style={{ color:fc<=30?FC_OK:fc<=40?FC_WARN:FC_ERR }}>{fc.toFixed(1)}%</b></span>
                     </div>
                   </div>
                   <span style={{ ...g.badge(mType(r.margin)), fontSize:11, padding:"4px 8px" }}>{r.margin.toFixed(0)}%</span>
@@ -1294,7 +1293,7 @@ function Dashboard() {
               <th style={g.th}>{lang==="en"?"Dish":"Plato"}</th>
               <th style={g.th}>{lang==="en"?"Cost/portion":"Costo/porción"}</th>
               <th style={g.th}>{lang==="en"?"Sell price":"Precio venta"}</th>
-              <th style={{...g.th,color:ACCENT}}>{lang==="en"?"Suggested":"Sugerido"}</th>
+              <th style={g.th}>{lang==="en"?"Suggested":"Sugerido"}</th>
               <th style={g.th}>{lang==="en"?"Food cost %":"% Costo alim."}</th>
               <th style={g.th}>{lang==="en"?"Margin":"Margen"}</th>
             </tr></thead>
@@ -1311,7 +1310,7 @@ function Dashboard() {
                     <td style={{ ...g.td, color:TEXT2, width:28, textAlign:"center" }}>{idx+1}</td>
                     <td style={{ ...g.td, fontWeight:600 }}>
                       {lang==="en"&&r.name_en?r.name_en:r.name}
-                      {needsPrice && <span style={{fontSize:9,background:"rgba(200,49,43,0.1)",color:ACCENT,padding:"1px 5px",borderRadius:3,marginLeft:6,fontWeight:600}}>{lang==="en"?"NO PRICE":"SIN PRECIO"}</span>}
+                      {needsPrice && <span style={{...g.badge("err"),marginLeft:6}}>{lang==="en"?"No price":"Sin precio"}</span>}
                     </td>
                     <td style={{ ...g.td, color:TEXT2 }}>{fmt(r.cpp,currency)}</td>
                     <td style={g.td}>
@@ -1322,8 +1321,8 @@ function Dashboard() {
                     <td style={g.td}>
                       {sugPrice !== null && (
                         <div>
-                          <span style={{fontWeight:700,color:ACCENT}}>{fmt(sugPrice,currency)}</span>
-                          {fcHigh && <span style={{fontSize:9,color:FC_ERR,marginLeft:4}}>⚠</span>}
+                          <span style={{fontWeight:600,color:TEXT}}>{fmt(sugPrice,currency)}</span>
+                          {fcHigh && <i className="ti ti-alert-triangle" title={lang==="en"?"Food cost above 35%":"Costo de alimento arriba de 35%"} aria-label={lang==="en"?"Food cost above 35%":"Costo de alimento arriba de 35%"} style={{fontSize:14,color:FC_ERR,marginLeft:4,verticalAlign:"-2px"}}/>}
                         </div>
                       )}
                     </td>
@@ -1344,10 +1343,10 @@ function Dashboard() {
       {/* ── Price changes ── */}
       {priceUp.length > 0 && (
         <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, overflow:"hidden" }}>
-          <div style={{ padding:"10px 16px", borderBottom:`1px solid ${BDR}`, background:SURF2, display:"flex", alignItems:"center", gap:8 }}>
-            <i className="ti ti-trending-up" style={{ fontSize:15, color:ACCENT }}/>
-            <span style={{ fontSize:12, fontWeight:700, color:TEXT, letterSpacing:0.3 }}>
-              {lang==="en"?"RECENT PRICE CHANGES":"CAMBIOS DE PRECIO RECIENTES"}
+          <div style={{ padding:"14px 16px 12px", borderBottom:`1px solid ${BDR}`, background:SURF, display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
+            <i className="ti ti-trending-up" aria-hidden="true" style={{ fontSize:18, color:ACCENT }}/>
+            <span style={{ fontSize:16, fontWeight:600, color:TEXT }}>
+              {lang==="en"?"Recent price changes":"Cambios de precio recientes"}
             </span>
           </div>
           {isMobile ? (
@@ -1358,7 +1357,7 @@ function Dashboard() {
                   <div key={ing.id} style={{ padding:"11px 16px", borderBottom:`1px solid ${BDR}`, display:"flex", alignItems:"center", gap:12 }}>
                     <div style={{ flex:1, minWidth:0 }}>
                       <div style={{ fontSize:13, fontWeight:600, color:TEXT, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{ing.name}</div>
-                      <div style={{ fontSize:11, color:TEXT2, marginTop:2 }}><span style={{ textDecoration:"line-through" }}>{fmt(ing.prev_price,currency)}</span> → <b style={{ color:ACCENT }}>{fmt(ing.price,currency)}</b></div>
+                      <div style={{ fontSize:11, color:TEXT2, marginTop:2 }}><span style={{ textDecoration:"line-through" }}>{fmt(ing.prev_price,currency)}</span> → <b style={{ color:TEXT }}>{fmt(ing.price,currency)}</b></div>
                     </div>
                     <span style={g.pp(d.up,d.same)}>{d.up?"+":"-"}{d.pct}%</span>
                   </div>
@@ -1380,7 +1379,7 @@ function Dashboard() {
                     <tr key={ing.id} onMouseEnter={e=>e.currentTarget.style.background=SURF2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                       <td style={g.td}>{ing.name}</td>
                       <td style={{ ...g.td, color:TEXT2 }}>{fmt(ing.prev_price,currency)}</td>
-                      <td style={{ ...g.td, fontWeight:600, color:ACCENT }}>{fmt(ing.price,currency)}</td>
+                      <td style={{ ...g.td, fontWeight:600 }}>{fmt(ing.price,currency)}</td>
                       <td style={g.td}><span style={g.pp(d.up,d.same)}>{d.up?"+":"-"}{d.pct}%</span></td>
                     </tr>
                   );
@@ -1431,6 +1430,7 @@ function PriceSparkline({ ingredient }) {
 
 function Ingredients() {
   const { ingredients, setIngredients, lang, currency, unitSystem, currentUser } = useApp();
+  const isMobile = useIsMobile();
   const [search, setSrc] = useState("");
   const [fCat,   setFC]  = useState("all");
   const [fSup,   setFS]  = useState("all");
@@ -1564,11 +1564,11 @@ function Ingredients() {
       <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))", gap:10 }}>
         {[
           { label:t("total",lang),          value:ingredients.length,                                       color:TEXT },
-          { label:t("pricesRose",lang),value:ingredients.filter(i=>i.price>i.prev_price).length,       color:"#E24B4A" },
-          { label:t("suppliers",lang),    value:[...new Set(ingredients.map(i=>i.supplier).filter(Boolean))].length,   color:ACCENT },
+          { label:t("pricesRose",lang),value:ingredients.filter(i=>i.price>i.prev_price).length,       color:"#C42B1C" },
+          { label:t("suppliers",lang),    value:[...new Set(ingredients.map(i=>i.supplier).filter(Boolean))].length,   color:TEXT },
         ].map((s,i) => (
-          <div key={i} style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:10, padding:"12px 14px" }}>
-            <div style={{ fontSize:10, color:TEXT2, marginBottom:4 }}>{s.label}</div>
+          <div key={i} style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"14px 16px" }}>
+            <div style={{ fontSize:13, color:TEXT2, marginBottom:4 }}>{s.label}</div>
             <div style={{ fontSize:20, fontWeight:700, color:s.color }}>{s.value}</div>
           </div>
         ))}
@@ -1587,30 +1587,30 @@ function Ingredients() {
           {suppliers.map(s=><option key={s}>{s}</option>)}
         </select>
         <button style={g.btnP} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("add",lang)}</button>
-        <button style={{...g.btnS,background:"rgba(239,159,39,0.1)",color:"#EF9F27",border:"1px solid rgba(239,159,39,0.3)"}} onClick={detectDuplicates}><i className="ti ti-copy"/>{lang==="en"?"Detect duplicates":"Detectar duplicados"}</button>
-        <button style={{...g.btnS,background:"rgba(34,197,94,0.08)",color:"#15803d",border:"1px solid rgba(34,197,94,0.3)"}} onClick={()=>exportIngredients(ingredients,lang)}><i className="ti ti-file-spreadsheet"/>{lang==="en"?"Excel":"Excel"}</button>
+        <button style={g.btnS} onClick={detectDuplicates}><i className="ti ti-copy" style={{color:FC_WARN}}/>{lang==="en"?"Detect duplicates":"Detectar duplicados"}</button>
+        <button style={g.btnS} onClick={()=>exportIngredients(ingredients,lang)}><i className="ti ti-file-spreadsheet" style={{color:FC_OK}}/>{lang==="en"?"Excel":"Excel"}</button>
       </div>
 
       {showDups&&<div style={{...g.card,padding:16,display:"flex",flexDirection:"column",gap:12}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
           <div>
-            <div style={{fontSize:13,fontWeight:700,color:"#EF9F27"}}><i className="ti ti-copy" style={{marginRight:6}}/>
+            <div style={{fontSize:13,fontWeight:700,color:"#9D5D00"}}><i className="ti ti-copy" style={{marginRight:6}}/>
               {dupGroups.length===0
-                ? (lang==="en"?"No duplicates found ✓":"Sin duplicados encontrados ✓")
+                ? (lang==="en"?"No duplicates found":"Sin duplicados encontrados")
                 : `${dupGroups.length} ${lang==="en"?"group(s) of possible duplicates found":"grupo(s) de posibles duplicados encontrados"}`}
             </div>
             {dupGroups.length>0&&<div style={{fontSize:11,color:TEXT2,marginTop:2}}>{lang==="en"?"Select which name to keep for each group, then merge":"Selecciona qué nombre conservar en cada grupo y fusiona"}</div>}
           </div>
           <div style={{display:"flex",gap:8}}>
-            {dupGroups.length>0&&<button style={{...g.btnP,background:"#EF9F27"}} onClick={mergeAll} disabled={merging}>
+            {dupGroups.length>0&&<button style={{...g.btnP,background:"#9D5D00"}} onClick={mergeAll} disabled={merging}>
               <i className="ti ti-git-merge"/>{merging?(lang==="en"?"Merging...":"Fusionando..."):(lang==="en"?"Merge all":"Fusionar todos")}
             </button>}
             <button style={g.btnS} onClick={()=>setShowDups(false)}><i className="ti ti-x"/></button>
           </div>
         </div>
         {dupGroups.map((group, gi)=>(
-          <div key={gi} style={{background:SURF2,borderRadius:10,padding:12,border:"1px solid rgba(239,159,39,0.2)"}}>
-            <div style={{fontSize:11,color:"#EF9F27",fontWeight:600,marginBottom:8}}>{lang==="en"?"Group":"Grupo"} {gi+1} — {lang==="en"?"select which to keep:":"selecciona cuál conservar:"}</div>
+          <div key={gi} style={{background:SURF2,borderRadius:10,padding:12,border:"1px solid rgba(157,93,0,0.2)"}}>
+            <div style={{fontSize:11,color:"#9D5D00",fontWeight:600,marginBottom:8}}>{lang==="en"?"Group":"Grupo"} {gi+1} — {lang==="en"?"select which to keep:":"selecciona cuál conservar:"}</div>
             <div style={{display:"flex",flexDirection:"column",gap:6}}>
               {group.items.map(ing=>(
                 <div key={ing.id} style={{display:"flex",alignItems:"center",gap:10,padding:"8px 12px",borderRadius:8,background:group.keepId===ing.id?"rgba(200,49,43,0.06)":SURF,border:`1px solid ${group.keepId===ing.id?ACCENT:BDR}`,cursor:"pointer"}} onClick={()=>setDupGroups(prev=>prev.map((g,i)=>i===gi?{...g,keepId:ing.id}:g))}>
@@ -1633,7 +1633,29 @@ function Ingredients() {
 
       {grouped.map(cat=>(
         <div key={cat.id} style={g.card}>
-          <div style={g.catH(cat.color)}><i className="ti ti-basket" style={{fontSize:13}}/>{lang==="en"?cat.label_en:cat.label}<span style={{marginLeft:6,fontSize:10,fontWeight:400,opacity:0.7}}>({cat.items.length})</span></div>
+          <div style={g.catH(cat.color)}><span aria-hidden="true" style={{width:10,height:10,borderRadius:"50%",background:cat.color,flexShrink:0}}/>{lang==="en"?cat.label_en:cat.label}<span style={{fontSize:13,fontWeight:400,color:TEXT2}}>{cat.items.length}</span></div>
+          {isMobile ? (
+            <div>
+              {cat.items.map((ing, idx) => {
+                const d = priceDiff(ing.price, ing.prev_price);
+                return (
+                  <div key={ing.id} style={{position:"relative",display:"flex",alignItems:"center",gap:10,padding:"10px 12px 10px 16px",minHeight:56}}>
+                    {idx>0&&<span aria-hidden="true" style={{position:"absolute",left:16,right:0,top:0,height:1,background:BDR}}/>}
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontSize:15,color:TEXT,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ing.name}</div>
+                      <div style={{fontSize:12,color:TEXT2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{[ing.supplier, ing.unit_purchase && ing.unit_use ? `${ing.unit_purchase} → ${ing.unit_use}` : (ing.unit_purchase||ing.unit_use)].filter(Boolean).join(" · ")}</div>
+                    </div>
+                    <div style={{textAlign:"right",flexShrink:0}}>
+                      <div style={{fontSize:15,fontWeight:600,color:TEXT}}>{fmt(ing.price,currency)}</div>
+                      {!d.same && <span style={g.pp(d.up,d.same)}>{d.up?"+":"-"}{d.pct}%</span>}
+                    </div>
+                    <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
           <div style={{ overflowX:"auto" }}>
             <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
               <thead><tr>
@@ -1652,14 +1674,14 @@ function Ingredients() {
                       <td style={{...g.td,color:TEXT2}}>{ing.supplier}</td>
                       <td style={g.td}><span style={g.badge("gray")}>{ing.unit_purchase}</span></td>
                       <td style={g.td}><span style={g.badge("gray")}>{ing.unit_use}</span></td>
-                      <td style={{...g.td,fontWeight:700,color:ACCENT}}>{fmt(ing.price,currency)}</td>
+                      <td style={{...g.td,fontWeight:600}}>{fmt(ing.price,currency)}</td>
                       <td style={{...g.td,color:TEXT2}}>{fmt(ing.prev_price,currency)}</td>
                       <td style={g.td}><span style={g.pp(d.up,d.same)}>{d.same?"—":<>{d.up?"+":"-"}{d.pct}%</>}</span></td>
                       <td style={{...g.td,paddingTop:4,paddingBottom:4}}><PriceSparkline ingredient={ing}/></td>
                       <td style={g.td}>
                         <div style={{display:"flex",gap:5}}>
-                          <button style={g.btnI} onClick={()=>setEd(ing)}><i className="ti ti-pencil" style={{fontSize:12}}/>{t("edit",lang)}</button>
-                          <button style={g.btnD} onClick={()=>removeIngredient(ing.id)}><i className="ti ti-trash" style={{fontSize:12}}/>{t("delete",lang)}</button>
+                          <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                          <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
                         </div>
                       </td>
                     </tr>
@@ -1668,6 +1690,7 @@ function Ingredients() {
               </tbody>
             </table>
           </div>
+          )}
         </div>
       ))}
 
@@ -1708,7 +1731,7 @@ function IngModal({ item, onSave, onClose, isNew, lang }) {
     <div style={g.modal}>
       <div style={g.mbox} onClick={e=>e.stopPropagation()}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-          <span style={{fontSize:14,fontWeight:700}}>{isNew?t("newIngredient",lang):t("editIngredient",lang)}</span>
+          <span style={{fontSize:17,fontWeight:600}}>{isNew?t("newIngredient",lang):t("editIngredient",lang)}</span>
           <button style={g.btnS} onClick={onClose}><i className="ti ti-x"/></button>
         </div>
         <div style={{display:"flex",gap:10}}>
@@ -2267,6 +2290,7 @@ function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", sho
 
 function Recipes() {
   const { ingredients, recipes, setRecipes, lang, currency, currentUser } = useApp();
+  const isMobile = useIsMobile();
   const [cats,    setCats] = useState(DEFAULT_RECIPE_CATS);
   const [edit,    setEd]   = useState(null);
   const [addNew,  setAN]   = useState(false);
@@ -2345,7 +2369,7 @@ function Recipes() {
     const rid = currentUser?.restaurant_id;
     const id = label.toLowerCase().replace(/\s+/g,"-");
     if (!cats.find(c=>c.id===id)) {
-      const colors=["#EF9F27","#C084FC","#38BDF8",ACCENT,"#E24B4A","#378ADD","#F472B6","#34D399"];
+      const colors=["#9D5D00","#C084FC","#38BDF8",ACCENT,"#C42B1C","#0062CC","#F472B6","#34D399"];
       const newCat = {id, label, label_en: labelEn||label, color:colors[cats.length%colors.length], restaurant_id: rid};
       const { error } = await supabase.from("recipe_categories").upsert(newCat);
       if (error) { console.error("Error guardando categoría:", error.message); }
@@ -2364,21 +2388,21 @@ function Recipes() {
           const avg   = plateRecipes.length ? plateRecipes.reduce((s,r)=>s+r.cpp,0)/plateRecipes.length : 0;
           return [
             {label:lang==="en"?"Dishes":"Platillos", value:plateRecipes.length, color:TEXT},
-            {label:lang==="en"?"Prep recipes":"Prep recipes", value:recipes.filter(r=>(r.recipe_type||"plate")==="prep").length, color:"#378ADD"},
-            {label:t("bestMargin",lang), value:best?(lang==="en"&&best.name_en?best.name_en:best.name):"—", color:ACCENT, small:true},
-            {label:t("avgCost",lang), value:fmt(avg,currency), color:"#EF9F27"},
+            {label:lang==="en"?"Prep recipes":"Prep recipes", value:recipes.filter(r=>(r.recipe_type||"plate")==="prep").length, color:TEXT},
+            {label:t("bestMargin",lang), value:best?(lang==="en"&&best.name_en?best.name_en:best.name):"—", color:TEXT, small:true},
+            {label:t("avgCost",lang), value:fmt(avg,currency), color:TEXT},
           ];
         })().map((s,i)=>(
-          <div key={i} style={{background:SURF,border:`1px solid ${BDR}`,borderRadius:10,padding:"12px 14px"}}>
-            <div style={{fontSize:10,color:TEXT2,marginBottom:4}}>{s.label}</div>
-            <div style={{fontSize:s.small?13:22,fontWeight:700,color:s.color,lineHeight:1.3}}>{s.value}</div>
+          <div key={i} style={{background:SURF,border:`1px solid ${BDR}`,borderRadius:12,padding:"14px 16px"}}>
+            <div style={{fontSize:13,color:TEXT2,marginBottom:4}}>{s.label}</div>
+            <div style={{fontSize:s.small?15:22,fontWeight:700,color:s.color,lineHeight:1.3}}>{s.value}</div>
           </div>
         ))}
       </div>
 
       {/* Type tabs */}
       <div style={{display:"flex",gap:4,background:SURF2,borderRadius:10,padding:4,width:"fit-content"}}>
-        {[["prep",lang==="en"?"🔪 Prep recipes":"🔪 Prep recipes"],["plate",lang==="en"?"🍽️ Dishes":"🍽️ Platillos"]].map(([id,label])=>(
+        {[["prep",lang==="en"?"Prep recipes":"Prep recipes"],["plate",lang==="en"?"Dishes":"Platillos"]].map(([id,label])=>(
           <button key={id} style={{background:recType===id?SURF:"transparent",color:recType===id?TEXT:TEXT2,border:"none",borderRadius:8,padding:"8px 16px",fontSize:12,fontWeight:recType===id?600:400,cursor:"pointer",display:"inline-flex",alignItems:"center",gap:6}} onClick={()=>{setRecType(id);setFC("all");}}>
             {label}
             <span style={{fontSize:10,background:recType===id?"rgba(200,49,43,0.10)":SURF2,color:recType===id?ACCENT:TEXT2,padding:"1px 6px",borderRadius:99}}>
@@ -2398,7 +2422,7 @@ function Recipes() {
           <option value="margin">{t("sortMarginBest",lang)}</option>
           <option value="cost">{t("sortCostHigh",lang)}</option>
         </select>
-        <button style={{...g.btnS,background:"rgba(34,197,94,0.08)",color:"#15803d",border:"1px solid rgba(34,197,94,0.3)"}} onClick={()=>exportRecipes(recipes,ingredients,lang)}><i className="ti ti-file-spreadsheet"/>{lang==="en"?"Excel":"Excel"}</button>
+        <button style={g.btnS} onClick={()=>exportRecipes(recipes,ingredients,lang)}><i className="ti ti-file-spreadsheet" style={{color:FC_OK}}/>{lang==="en"?"Excel":"Excel"}</button>
         <button style={{...g.btnP,marginLeft:"auto"}} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("newRecipe",lang)}</button>
       </div>
 
@@ -2411,7 +2435,31 @@ function Recipes() {
 
       {grouped.map(cat=>(
         <div key={cat.id} style={g.card}>
-          <div style={g.catH(cat.color)}><i className="ti ti-book" style={{fontSize:13}}/>{lang==="en"&&cat.label_en?cat.label_en:cat.label}<span style={{marginLeft:6,fontSize:10,fontWeight:400,opacity:0.7}}>({cat.items.length})</span></div>
+          <div style={g.catH(cat.color)}><span aria-hidden="true" style={{width:10,height:10,borderRadius:"50%",background:cat.color,flexShrink:0}}/>{lang==="en"&&cat.label_en?cat.label_en:cat.label}<span style={{fontSize:13,fontWeight:400,color:TEXT2}}>{cat.items.length}</span></div>
+          {isMobile ? (
+            <div>
+              {cat.items.map((r, idx) => {
+                const c = calcRecipe(r, ingredients, recipes);
+                const hasSell = !!(r.selling_price && parseFloat(r.selling_price) > 0);
+                return (
+                  <div key={r.id} style={{position:"relative",display:"flex",alignItems:"center",gap:10,padding:"10px 12px 10px 16px",minHeight:56}}>
+                    {idx>0&&<span aria-hidden="true" style={{position:"absolute",left:16,right:0,top:0,height:1,background:BDR}}/>}
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontSize:15,color:TEXT,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{lang==="en"&&r.name_en?r.name_en:r.name}</div>
+                      <div style={{fontSize:12,color:TEXT2}}>
+                        {lang==="en"?"Cost/portion":"Costo/porción"} <b style={{color:TEXT}}>{fmt(c.cpp,currency)}</b>
+                        {hasSell && <> · {lang==="en"?"Price":"Venta"} <b style={{color:TEXT}}>{fmt(parseFloat(r.selling_price),currency)}</b></>}
+                      </div>
+                    </div>
+                    {hasSell && <span style={{...g.badge(mType(c.margin)),flexShrink:0}}>{c.margin.toFixed(0)}%</span>}
+                    <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>askAndPrintRecipe(r,ingredients,lang,recipes,currency)} title={lang==="en"?"Download PDF":"Descargar PDF"} aria-label={`${lang==="en"?"Download PDF":"Descargar PDF"}: ${r.name}`}><i className="ti ti-file-download" style={{fontSize:17}}/></button>
+                    <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(r)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${r.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeRecipe(r.id)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${r.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
           <div style={{overflowX:"auto"}}>
             <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
               <thead><tr>
@@ -2419,7 +2467,7 @@ function Recipes() {
                 <th style={g.th}>{t("waste",lang)}</th><th style={g.th}>{t("cost",lang)}</th><th style={g.th}>{t("costWaste",lang)}</th>
                 <th style={g.th}>{t("costPerPortion",lang)}</th>
                 <th style={g.th}>{lang==="en"?"Sell price":"P.Venta"}</th>
-                <th style={{...g.th,color:ACCENT}}>{lang==="en"?"Suggested price":"Precio sugerido"}</th>
+                <th style={g.th}>{lang==="en"?"Suggested price":"Precio sugerido"}</th>
                 <th style={g.th}>{t("margin",lang)}</th><th style={g.th}>{t("allergensCol",lang)}</th><th style={g.th}>{t("actions",lang)}</th>
               </tr></thead>
               <tbody>
@@ -2435,11 +2483,11 @@ function Recipes() {
                     <tr key={r.id} onMouseEnter={e=>e.currentTarget.style.background=SURF2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                       <td style={{...g.td,fontWeight:600}}>{lang==="en"&&r.name_en?r.name_en:r.name}</td>
                       <td style={g.td}>{r.portions}</td>
-                      <td style={g.td}>{r.portion_size?<span style={{color:"#378ADD",fontWeight:600}}>{r.portion_size} {r.portion_unit}</span>:"—"}</td>
+                      <td style={g.td}>{r.portion_size?<span>{r.portion_size} {r.portion_unit}</span>:"—"}</td>
                       <td style={g.td}><span style={g.badge("warn")}>{r.waste_pct}%</span></td>
                       <td style={{...g.td,color:TEXT2}}>{fmt(c.raw,currency)}</td>
-                      <td style={{...g.td,color:"#EF9F27"}}>{fmt(c.total,currency)}</td>
-                      <td style={{...g.td,fontWeight:700,color:ACCENT}}>{currency}{c.cpp.toFixed(3)}</td>
+                      <td style={g.td}>{fmt(c.total,currency)}</td>
+                      <td style={{...g.td,fontWeight:700}}>{currency}{c.cpp.toFixed(3)}</td>
                       <td style={g.td}>
                         {hasSell
                           ? <span style={{fontWeight:600,color:fcHigh?FC_ERR:TEXT}}>{fmt(parseFloat(r.selling_price),currency)}</span>
@@ -2448,15 +2496,15 @@ function Recipes() {
                       <td style={g.td}>
                         {sugPrice !== null && (
                           <div style={{display:"flex",flexDirection:"column",gap:2}}>
-                            <span style={{fontWeight:700,color:ACCENT,fontSize:13}}>{fmt(sugPrice,currency)}</span>
-                            <span style={{fontSize:9,color:TEXT2}}>
+                            <span style={{fontWeight:600,color:TEXT,fontSize:13}}>{fmt(sugPrice,currency)}</span>
+                            <span style={{fontSize:11,color:TEXT2}}>
                               {r.target_margin
                                 ? `${r.target_margin}% ${lang==="en"?"margin":"margen"}`
                                 : lang==="en"?"30% food cost":"30% costo alim."}
                             </span>
                             {fcHigh && hasSell && (
-                              <span style={{fontSize:9,fontWeight:600,color:FC_ERR,background:"rgba(196,43,28,0.06)",padding:"1px 4px",borderRadius:3}}>
-                                ⚠ {lang==="en"?"Reprice":"Revisar"}
+                              <span style={{...g.badge("err"),alignSelf:"flex-start"}}>
+                                <i className="ti ti-alert-triangle" aria-hidden="true"/>{lang==="en"?"Reprice":"Revisar"}
                               </span>
                             )}
                           </div>
@@ -2481,7 +2529,7 @@ function Recipes() {
                       </td>
                       <td style={g.td}>
                         <div style={{display:"flex",gap:5}}>
-                          <button style={g.btnI} onClick={()=>askAndPrintRecipe(r,ingredients,lang,recipes,currency)}><i className="ti ti-file-download" style={{fontSize:12}}/>PDF</button>
+                          <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>askAndPrintRecipe(r,ingredients,lang,recipes,currency)} title={lang==="en"?"Download PDF":"Descargar PDF"} aria-label={`${lang==="en"?"Download PDF":"Descargar PDF"}: ${r.name}`}><i className="ti ti-file-download" style={{fontSize:17}}/></button>
                           <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(r)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${r.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
                           <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeRecipe(r.id)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${r.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
                         </div>
@@ -2492,6 +2540,7 @@ function Recipes() {
               </tbody>
             </table>
           </div>
+          )}
         </div>
       ))}
       {(edit||addNew)&&<RecipeModal recipe={edit} isNew={addNew} onSave={save} onClose={()=>{setEd(null);setAN(false);}} ingredients={ingredients} cats={cats} onAddCat={addCat} lang={lang} allRecipes={recipes} defaultType={recType}/>}
@@ -2500,7 +2549,7 @@ function Recipes() {
 }
 
 const ALLERGENS=[{id:"gluten",label:"Gluten",label_en:"Gluten",icon:"🌾"},{id:"lacteos",label:"Lácteos",label_en:"Dairy",icon:"🥛"},{id:"huevo",label:"Huevo",label_en:"Egg",icon:"🥚"},{id:"frutos_secos",label:"Frutos secos",label_en:"Tree nuts",icon:"🌰"},{id:"cacahuate",label:"Cacahuate",label_en:"Peanut",icon:"🥜"},{id:"soya",label:"Soya",label_en:"Soy",icon:"🫘"},{id:"mariscos",label:"Mariscos",label_en:"Shellfish",icon:"🦐"},{id:"pescado",label:"Pescado",label_en:"Fish",icon:"🐟"},{id:"sesamo",label:"Sésamo",label_en:"Sesame",icon:"⚪"}];
-const STAGES=[{id:"prep",label:"Preparación",label_en:"Preparation",icon:"🔪",color:"#378ADD"},{id:"coccion",label:"Cocción",label_en:"Cooking",icon:"🔥",color:"#EF9F27"},{id:"montaje",label:"Montaje",label_en:"Assembly",icon:"🍽️",color:ACCENT}];
+const STAGES=[{id:"prep",label:"Preparación",label_en:"Preparation",icon:"🔪",color:"#0062CC"},{id:"coccion",label:"Cocción",label_en:"Cooking",icon:"🔥",color:"#9D5D00"},{id:"montaje",label:"Montaje",label_en:"Assembly",icon:"🍽️",color:ACCENT}];
 
 function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat,lang,allRecipes=[],defaultType="plate"}) {
   const { currency, unitSystem } = useApp();
@@ -2531,10 +2580,10 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
     <div style={g.modal}>
       <div style={g.mbox} onClick={e=>e.stopPropagation()}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-          <span style={{fontSize:14,fontWeight:700}}>{isNew?t("newRecipe",lang):t("editRecipe",lang)}</span>
+          <span style={{fontSize:17,fontWeight:600}}>{isNew?t("newRecipe",lang):t("editRecipe",lang)}</span>
           <div style={{display:"flex",gap:8,alignItems:"center"}}>
             <div style={{display:"flex",gap:4,background:SURF2,borderRadius:8,padding:3}}>
-              {[["plate",lang==="en"?"🍽️ Dish":"🍽️ Platillo"],["prep",lang==="en"?"🔪 Prep":"🔪 Prep"]].map(([id,label])=>(
+              {[["plate",lang==="en"?"Dish":"Platillo"],["prep",lang==="en"?"Prep":"Prep"]].map(([id,label])=>(
                 <button key={id} style={{background:r.recipe_type===id?SURF:"transparent",color:r.recipe_type===id?TEXT:TEXT2,border:"none",borderRadius:6,padding:"5px 10px",fontSize:11,fontWeight:r.recipe_type===id?600:400,cursor:"pointer"}} onClick={()=>sr("recipe_type",id)}>
                   {label}
                 </button>
@@ -2568,10 +2617,10 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
           </div>
         </div>
         <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
-          <div style={{flex:1,display:"flex",flexDirection:"column",gap:5}}>
+          <div style={{flex:"1 1 170px",display:"flex",flexDirection:"column",gap:5}}>
             <label style={g.lbl}>{lang==="en"?"Total yield":"Rendimiento total"}</label>
             <div style={{display:"flex",gap:5}}>
-              <input style={{...g.inp,flex:1}} type="text" inputMode="decimal" placeholder={lang==="en"?"e.g: 3.5":"ej: 3.5"} value={r.total_yield||""} onChange={e=>{
+              <input style={{...g.inp,flex:1,minWidth:64}} type="text" inputMode="decimal" placeholder={lang==="en"?"e.g: 3.5":"ej: 3.5"} value={r.total_yield||""} onChange={e=>{
                 const yield_val = e.target.value;
                 sr("total_yield", yield_val);
                 // Auto-calculate portion size
@@ -2584,23 +2633,23 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
               </select>
             </div>
           </div>
-          <div style={{flex:1,display:"flex",flexDirection:"column",gap:5}}><label style={g.lbl}>{t("portions",lang)}</label><input style={g.inp} type="text" inputMode="decimal" value={r.portions} onChange={e=>{
+          <div style={{flex:"1 1 90px",display:"flex",flexDirection:"column",gap:5}}><label style={g.lbl}>{t("portions",lang)}</label><input style={g.inp} type="text" inputMode="decimal" value={r.portions} onChange={e=>{
             sr("portions",e.target.value);
             // Recalculate portion size when portions change
             const portions = parseFloat(e.target.value)||1;
             const yieldNum = parseFloat(r.total_yield)||0;
             if(yieldNum>0 && portions>0) sr("portion_size", (yieldNum/portions).toFixed(3));
           }}/></div>
-          <div style={{flex:1,display:"flex",flexDirection:"column",gap:5}}>
-            <label style={g.lbl}>{t("portionSize",lang)} <span style={{fontSize:9,color:ACCENT}}>{r.total_yield?lang==="en"?"(auto)":"(auto)":""}</span></label>
+          <div style={{flex:"1 1 170px",display:"flex",flexDirection:"column",gap:5}}>
+            <label style={g.lbl}>{t("portionSize",lang)} <span style={{fontSize:11,color:TEXT2}}>{r.total_yield?lang==="en"?"(auto)":"(auto)":""}</span></label>
             <div style={{display:"flex",gap:5}}>
-              <input style={{...g.inp,flex:1}} type="text" inputMode="decimal" placeholder="4" value={r.portion_size||""} onChange={e=>sr("portion_size",e.target.value)} readOnly={!!r.total_yield}/>
+              <input style={{...g.inp,flex:1,minWidth:64}} type="text" inputMode="decimal" placeholder="4" value={r.portion_size||""} onChange={e=>sr("portion_size",e.target.value)} readOnly={!!r.total_yield}/>
               <select style={g.sel} value={r.portion_unit||_rdu.unit_use} onChange={e=>sr("portion_unit",e.target.value)}>{getUnits(lang).map(u=><option key={u}>{u}</option>)}</select>
             </div>
           </div>
-          <div style={{flex:1,display:"flex",flexDirection:"column",gap:5}}>
+          <div style={{flex:"1 1 90px",display:"flex",flexDirection:"column",gap:5}}>
             <label style={g.lbl}>{t("wastePct",lang)}</label>
-            <div style={{display:"flex",gap:5,alignItems:"center"}}><input style={g.inp} type="text" inputMode="decimal" value={r.waste_pct} onChange={e=>sr("waste_pct",e.target.value)}/><span style={{color:TEXT2,fontSize:12}}>%</span></div>
+            <div style={{display:"flex",gap:5,alignItems:"center"}}><input style={{...g.inp,minWidth:56}} type="text" inputMode="decimal" value={r.waste_pct} onChange={e=>sr("waste_pct",e.target.value)}/><span style={{color:TEXT2,fontSize:12}}>%</span></div>
           </div>
           <div style={{flex:1,display:"flex",flexDirection:"column",gap:5}}>
             <label style={g.lbl}>{t("batch",lang)}</label>
@@ -2632,7 +2681,7 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
           {[["ingredients",t("tabIngredients",lang),"ti-basket"],["steps",t("tabSteps",lang),"ti-list-numbers"],["allergens",t("tabAllergens",lang),"ti-alert-triangle"]].map(([id,label,icon])=>(
             <button key={id} style={{background:activeTab===id?SURF:"transparent",color:activeTab===id?TEXT:TEXT2,border:"none",borderRadius:8,padding:"7px 14px",fontSize:11,fontWeight:activeTab===id?600:400,cursor:"pointer",display:"inline-flex",alignItems:"center",gap:5}} onClick={()=>setActiveTab(id)}>
               <i className={`ti ${icon}`}/>{label}
-              {id==="allergens"&&r.allergens&&r.allergens.length>0&&<span style={{background:"rgba(226,75,74,0.2)",color:"#E24B4A",fontSize:9,padding:"1px 5px",borderRadius:99,fontWeight:700}}>{r.allergens.length}</span>}
+              {id==="allergens"&&r.allergens&&r.allergens.length>0&&<span style={{background:"rgba(196,43,28,0.2)",color:"#C42B1C",fontSize:9,padding:"1px 5px",borderRadius:99,fontWeight:700}}>{r.allergens.length}</span>}
             </button>
           ))}
         </div>
@@ -2657,9 +2706,9 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
             const costPerYieldUnit = prepCost ? prepCost.total / yieldAmt : 0;
             const lc = costPerYieldUnit * prepQtyInYieldUnit(parseFloat(ri.qty)||0, ri.unit && ri.unit.trim() ? ri.unit : "", yieldUnit);
             return (
-              <div key={ri.id||idx} style={{display:"flex",gap:8,alignItems:"flex-end",background:"rgba(55,138,221,0.06)",border:"1px solid rgba(55,138,221,0.2)",borderRadius:8,padding:"8px 10px"}}>
+              <div key={ri.id||idx} style={{display:"flex",gap:8,alignItems:"flex-end",background:"rgba(0,98,204,0.06)",border:"1px solid rgba(0,98,204,0.2)",borderRadius:8,padding:"8px 10px"}}>
                 <div style={{flex:2,display:"flex",flexDirection:"column",gap:4}}>
-                  <label style={{...g.lbl,fontSize:9,color:"#378ADD"}}>🔪 {lang==="en"?"Prep recipe":"Prep recipe"}</label>
+                  <label style={{...g.lbl,fontSize:9,color:"#0062CC"}}>{lang==="en"?"Prep recipe":"Prep recipe"}</label>
                   <select style={{...g.sel,width:"100%"}} value={ri.prep_id||""} onChange={e=>upI(idx,"prep_id",parseInt(e.target.value))}>
                     <option value="">{lang==="en"?"— Select prep —":"— Seleccionar prep —"}</option>
                     {prepRecipes.map(pr=><option key={pr.id} value={pr.id}>{lang==="en"&&pr.name_en?pr.name_en:pr.name} ({+prepYield(pr).amt.toFixed(2)} {prepYield(pr).unit})</option>)}
@@ -2669,7 +2718,7 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
                 <div style={{flex:1,display:"flex",flexDirection:"column",gap:4}}><label style={{...g.lbl,fontSize:9}}>{t("unit",lang)}</label>
                   <select style={{...g.sel,width:"100%"}} value={ri.unit} onChange={e=>upI(idx,"unit",e.target.value)}>{getUnits(lang).map(u=><option key={u}>{u}</option>)}</select>
                 </div>
-                <div style={{fontSize:11,color:lc>0?"#378ADD":TEXT2,fontWeight:600,paddingBottom:6,minWidth:50,textAlign:"right"}}>{currency}{lc.toFixed(3)}</div>
+                <div style={{fontSize:11,color:lc>0?"#0062CC":TEXT2,fontWeight:600,paddingBottom:6,minWidth:50,textAlign:"right"}}>{currency}{lc.toFixed(3)}</div>
                 <button style={{...g.btnD,marginBottom:1}} onClick={()=>rmI(idx)}><i className="ti ti-trash"/></button>
               </div>
             );
@@ -2717,15 +2766,15 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
             </div>
           );
         })}
-        {c.total>0&&<div style={{background:SURF2,borderRadius:10,padding:"12px 14px",display:"flex",flexDirection:"column",gap:6}}>
+        {c.total>0&&<div style={{background:SURF2,borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:6}}>
           <div style={{fontSize:11,fontWeight:700}}><i className="ti ti-calculator" style={{marginRight:6,color:ACCENT}}/>{t("costSummary",lang)}</div>
-          {[[t("ingredientsCost",lang),`${currency}${c.raw.toFixed(3)}`,TEXT],[t("waste",lang)+" ("+r.waste_pct+"%)",`+${currency}${c.waste.toFixed(3)}`,"#EF9F27"],[t("total2",lang),`${currency}${c.total.toFixed(3)}`,ACCENT],[t("byPortion",lang),`${currency}${cpp.toFixed(3)}`,ACCENT]].map(([l,v,col],i)=>(
+          {[[t("ingredientsCost",lang),`${currency}${c.raw.toFixed(3)}`,TEXT],[t("waste",lang)+" ("+r.waste_pct+"%)",`+${currency}${c.waste.toFixed(3)}`,"#9D5D00"],[t("total2",lang),`${currency}${c.total.toFixed(3)}`,ACCENT],[t("byPortion",lang),`${currency}${cpp.toFixed(3)}`,ACCENT]].map(([l,v,col],i)=>(
             <div key={i} style={{display:"flex",justifyContent:"space-between",fontSize:12,borderTop:i===2?`1px solid ${BDR}`:"none",paddingTop:i===2?6:0,fontWeight:i>=2?700:400}}>
               <span style={{color:TEXT2}}>{l}</span><span style={{color:col}}>{v}</span>
             </div>
           ))}
         </div>}
-        {c.total>0&&r.recipe_type!=="prep"&&<div style={{background:"rgba(200,49,43,0.04)",border:"1px solid rgba(200,49,43,0.10)",borderRadius:10,padding:"12px 14px",display:"flex",flexDirection:"column",gap:10}}>
+        {c.total>0&&r.recipe_type!=="prep"&&<div style={{background:"rgba(200,49,43,0.04)",border:"1px solid rgba(200,49,43,0.10)",borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:10}}>
           <div style={{display:"flex",gap:6}}>
             {["price","margin"].map(m=>(
               <button key={m} style={{...(cm===m?g.btnP:{...g.btnS,color:TEXT2}),fontSize:11,padding:"5px 12px"}} onClick={()=>setCM(m)}>
@@ -2742,7 +2791,7 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
             {sug!==null&&<div style={{flex:1}}><div style={{fontSize:11,color:TEXT2,marginBottom:4}}>{t("suggestedPrice",lang)}</div><div style={{fontSize:22,fontWeight:700,color:ACCENT}}>{fmt(sug,currency)}</div></div>}
           </div>}
         </div>}
-        {c.total>0&&r.recipe_type==="prep"&&<div style={{background:"rgba(55,138,221,0.05)",border:"1px solid rgba(55,138,221,0.15)",borderRadius:10,padding:"12px 14px",fontSize:12,color:"#378ADD"}}>
+        {c.total>0&&r.recipe_type==="prep"&&<div style={{background:"rgba(0,98,204,0.05)",border:"1px solid rgba(0,98,204,0.15)",borderRadius:12,padding:"14px 16px",fontSize:12,color:"#0062CC"}}>
           <i className="ti ti-info-circle" style={{marginRight:6}}/>
           {lang==="en"
             ? "Prep recipes don't have a selling price — they are used as components inside other recipes."
@@ -2782,16 +2831,16 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
             {ALLERGENS.map(a=>{
               const active=(r.allergens||[]).includes(a.id);
               return (
-                <div key={a.id} style={{display:"flex",alignItems:"center",gap:8,padding:"10px 12px",borderRadius:10,cursor:"pointer",border:`2px solid ${active?"#E24B4A":BDR}`,background:active?"rgba(226,75,74,0.08)":SURF2,transition:"all 0.15s"}} onClick={()=>toggleAllergen(a.id)}>
+                <div key={a.id} style={{display:"flex",alignItems:"center",gap:8,padding:"10px 12px",borderRadius:10,cursor:"pointer",border:`2px solid ${active?"#C42B1C":BDR}`,background:active?"rgba(196,43,28,0.08)":SURF2,transition:"all 0.15s"}} onClick={()=>toggleAllergen(a.id)}>
                   <span style={{fontSize:18}}>{a.icon}</span>
-                  <span style={{fontSize:12,fontWeight:active?700:400,color:active?"#E24B4A":TEXT}}>{lang==="en"&&a.label_en?a.label_en:a.label}</span>
-                  {active&&<i className="ti ti-check" style={{marginLeft:"auto",color:"#E24B4A",fontSize:14}}/>}
+                  <span style={{fontSize:12,fontWeight:active?700:400,color:active?"#C42B1C":TEXT}}>{lang==="en"&&a.label_en?a.label_en:a.label}</span>
+                  {active&&<i className="ti ti-check" style={{marginLeft:"auto",color:"#C42B1C",fontSize:14}}/>}
                 </div>
               );
             })}
           </div>
           {r.allergens&&r.allergens.length>0&&(
-            <div style={{background:"rgba(226,75,74,0.06)",border:"1px solid rgba(226,75,74,0.2)",borderRadius:8,padding:"10px 14px",fontSize:11,color:"#E24B4A"}}>
+            <div style={{background:"rgba(196,43,28,0.06)",border:"1px solid rgba(196,43,28,0.2)",borderRadius:8,padding:"10px 14px",fontSize:11,color:"#C42B1C"}}>
               <i className="ti ti-alert-triangle" style={{marginRight:6}}/>
               {t("contains",lang)}: <strong>{r.allergens.map(id=>{const a=ALLERGENS.find(x=>x.id===id);return a?(lang==="en"&&a.label_en?a.label_en:a.label):id;}).join(", ")}</strong>
             </div>
@@ -2814,13 +2863,13 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
   const [open, setOpen] = useState(false);
   return (
     <div style={{borderBottom:`1px solid ${BDR}`}}>
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 16px",cursor:"pointer",background:open?"rgba(200,49,43,0.03)":"transparent"}} onClick={()=>setOpen(v=>!v)}>
+      <div role="button" tabIndex={0} aria-expanded={open} onKeyDown={e=>{ if(e.key==="Enter"||e.key===" ") setOpen(v=>!v); }} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 16px",minHeight:48,cursor:"pointer",background:"transparent"}} onClick={()=>setOpen(v=>!v)}>
         <div style={{display:"flex",alignItems:"center",gap:10}}>
-          <i className={`ti ${open?"ti-chevron-down":"ti-chevron-right"}`} style={{fontSize:12,color:ACCENT}}/>
-          <span style={{fontSize:13,fontWeight:600}}>{group.label}</span>
+          <i className={`ti ${open?"ti-chevron-down":"ti-chevron-right"}`} aria-hidden="true" style={{fontSize:16,color:TEXT2}}/>
+          <span style={{fontSize:15,fontWeight:600}}>{group.label}</span>
           <span style={{fontSize:11,color:TEXT2,background:SURF2,padding:"2px 8px",borderRadius:99}}>{group.invoices.length} {lang==="en"?"invoices":"facturas"}</span>
         </div>
-        <span style={{fontSize:12,fontWeight:700,color:ACCENT}}>{fmt(group.total,currency)}</span>
+        <span style={{fontSize:15,fontWeight:600,color:TEXT}}>{fmt(group.total,currency)}</span>
       </div>
       {open&&<div style={{borderTop:`1px solid ${BDR}`}}>
         <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
@@ -2834,7 +2883,7 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
               <tr onMouseEnter={e=>e.currentTarget.style.background=SURF2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                 <td style={g.td}>{inv.date}</td><td style={g.td}>{inv.supplier}</td>
                 <td style={g.td}>{inv.items} {lang==="en"?"ing.":"ing."}</td>
-                <td style={{...g.td,color:ACCENT,fontWeight:700}}>{inv.total}</td>
+                <td style={{...g.td,fontWeight:600}}>{inv.total}</td>
                 <td style={g.td}>
                   <div style={{display:"flex",gap:5}}>
                     {inv.line_items&&inv.line_items.length>0&&(
@@ -2842,15 +2891,15 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
                         <i className="ti ti-eye" style={{fontSize:12}}/>{selectedInv?.id===inv.id?(lang==="en"?"Hide":"Ocultar"):(lang==="en"?"View":"Ver")}
                       </button>
                     )}
-                    <button style={g.btnD} onClick={()=>removeInvoice(inv)}>
-                      <i className="ti ti-trash" style={{fontSize:12}}/>{t("delete",lang)}
+                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeInvoice(inv)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${inv.supplier} ${inv.date}`}>
+                      <i className="ti ti-trash" style={{fontSize:17}}/>
                     </button>
                   </div>
                 </td>
               </tr>
               {selectedInv?.id===inv.id&&inv.line_items&&inv.line_items.length>0&&(
                 <tr><td colSpan={5} style={{padding:14,background:"rgba(200,49,43,0.02)"}}>
-                  <div style={{fontSize:12,fontWeight:700,marginBottom:10,color:ACCENT}}>{inv.supplier} · {inv.date}</div>
+                  <div style={{fontSize:13,fontWeight:600,marginBottom:10,color:TEXT}}>{inv.supplier} · {inv.date}</div>
                   <div style={{overflowX:"auto"}}>
                     <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
                       <thead><tr>
@@ -2866,7 +2915,7 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
                             <td style={g.td}><span style={g.badge("gray")}>{item.unit_purchase||item.unit}</span></td>
                             <td style={g.td}>{item.pack_size?`${item.pack_size} ${item.unit_use}`:"—"}</td>
                             <td style={g.td}>{fmt(parseFloat(item.unit_price||0),currency)}</td>
-                            <td style={{...g.td,color:ACCENT,fontWeight:700}}>{fmt(parseFloat(item.total||0),currency)}</td>
+                            <td style={{...g.td,fontWeight:600}}>{fmt(parseFloat(item.total||0),currency)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -3011,7 +3060,7 @@ function Invoices() {
   return (
     <div style={{padding:20,display:"flex",flexDirection:"column",gap:16}}>
       <div style={{display:"flex",gap:4,background:SURF2,borderRadius:10,padding:4,width:"fit-content"}}>
-        {[["upload",lang==="en"?"📄 Scan invoice":"📄 Escanear factura"],["manual",lang==="en"?"✏️ Manual entry":"✏️ Entrada manual"]].map(([id,label])=>(
+        {[["upload",lang==="en"?"Scan invoice":"Escanear factura"],["manual",lang==="en"?"Manual entry":"Entrada manual"]].map(([id,label])=>(
           <button key={id} style={{background:activeTab===id?SURF:"transparent",color:activeTab===id?TEXT:TEXT2,border:"none",borderRadius:8,padding:"8px 16px",fontSize:12,fontWeight:activeTab===id?600:400,cursor:"pointer"}} onClick={()=>{setActiveTab(id);setSt("idle");setFile(null);setPrev(null);setExt([]);setMsg("");}}>
             {label}
           </button>
@@ -3026,7 +3075,7 @@ function Invoices() {
             <i className="ti ti-cloud-upload" style={{fontSize:40,color:ACCENT,opacity:0.8}}/>
             <div style={{fontSize:14,fontWeight:600}}>{file?file.name:t("dropHere",lang)}</div>
             <div style={{fontSize:12,color:TEXT2}}>{t("photoOrPdf",lang)}</div>
-            {!file&&<div style={{display:"flex",gap:8}}><span style={g.badge("info")}>📸 {lang==="en"?"Photo":"Foto"}</span><span style={g.badge("info")}>📄 PDF</span></div>}
+            {!file&&<div style={{display:"flex",gap:8}}><span style={g.badge("gray")}><i className="ti ti-camera" aria-hidden="true"/>{lang==="en"?"Photo":"Foto"}</span><span style={g.badge("gray")}><i className="ti ti-file-type-pdf" aria-hidden="true"/>PDF</span></div>}
           </div>
           {prev&&<div style={g.card}><div style={{padding:14,textAlign:"center"}}><img src={prev} alt="Invoice" style={{maxWidth:"100%",maxHeight:200,borderRadius:8,objectFit:"contain"}}/></div></div>}
           {file&&st!=="processing"&&<div style={{display:"flex",gap:10}}>
@@ -3040,7 +3089,7 @@ function Invoices() {
             </div>
             <div style={{background:SURF2,borderRadius:99,height:3}}><div style={{height:3,width:`${pct}%`,background:ACCENT,borderRadius:99,transition:"width 0.4s"}}/></div>
           </div>}
-          {msg&&st==="idle"&&<div style={{fontSize:12,color:"#E24B4A",padding:"8px 12px",background:"rgba(226,75,74,0.08)",borderRadius:8}}>{msg}</div>}
+          {msg&&st==="idle"&&<div style={{fontSize:12,color:"#C42B1C",padding:"8px 12px",background:"rgba(196,43,28,0.08)",borderRadius:8}}>{msg}</div>}
         </>}
         {st==="review"&&<div style={g.card}>
           <div style={{padding:"11px 16px",borderBottom:`1px solid ${BDR}`,background:SURF2,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
@@ -3075,8 +3124,8 @@ function Invoices() {
                       <td style={g.td}><div style={{display:"flex",alignItems:"center",gap:4}}><input style={{...g.inp,width:55}} type="text" inputMode="decimal" placeholder="0" value={item.pack_size||""} onChange={e=>upd(item.id,"pack_size",e.target.value)}/><span style={{fontSize:10,color:TEXT2}}>{item.unit_use}</span></div></td>
                       <td style={g.td}><input style={{...g.inp,width:65}} type="text" inputMode="decimal" value={item.unit_price} onChange={e=>upd(item.id,"unit_price",e.target.value)}/></td>
                       <td style={g.td}>{costPerBase?<span style={{color:ACCENT,fontWeight:700}}>{currency}{costPerBase}</span>:<span style={{color:TEXT2,fontSize:10}}>{lang==="en"?"Add pack size":"Agrega tamaño"}</span>}</td>
-                      <td style={{...g.td,color:ACCENT,fontWeight:700}}>{fmt(parseFloat(item.total||0),currency)}</td>
-                      <td style={g.td}><button style={g.btnD} onClick={()=>setExt(p=>p.filter(i=>i.id!==item.id))}><i className="ti ti-trash" style={{fontSize:12}}/>{t("delete",lang)}</button></td>
+                      <td style={{...g.td,fontWeight:600}}>{fmt(parseFloat(item.total||0),currency)}</td>
+                      <td style={g.td}><button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setExt(p=>p.filter(i=>i.id!==item.id))} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${item.name||""}`}><i className="ti ti-trash" style={{fontSize:17}}/></button></td>
                     </tr>
                   );
                 })}
@@ -3151,7 +3200,7 @@ function Invoices() {
       </div>}
 
       <div style={g.card}>
-        <div style={{padding:"11px 16px",borderBottom:`1px solid ${BDR}`,background:SURF2,fontSize:12,fontWeight:600}}><i className="ti ti-history" style={{marginRight:6}}/>{t("previousInvoices",lang)}</div>
+        <div style={{padding:"14px 16px 12px",borderBottom:`1px solid ${BDR}`,background:SURF,fontSize:16,fontWeight:600,display:"flex",alignItems:"center",gap:8}}><i className="ti ti-history" aria-hidden="true" style={{fontSize:18,color:ACCENT}}/>{t("previousInvoices",lang)}</div>
         {(()=>{
           // Group invoices by month
           const MONTHS_ES=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
@@ -3219,6 +3268,7 @@ function InventoryDateCard() {
 
 function Inventory() {
   const { ingredients, setIngredients, lang, currency, currentUser } = useApp();
+  const isMobile = useIsMobile();
   const [mode,setMode]=useState("view");
   const [counts,setCounts]=useState({});
   const [saved,setSaved]=useState(null);
@@ -3297,7 +3347,7 @@ function Inventory() {
       <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
         {mode==="view"&&<><span style={{flex:1,fontSize:13,color:TEXT2}}>{saved?t("lastCountSaved",lang):t("noInventoryYet",lang)}</span><button style={g.btnP} onClick={start}><i className="ti ti-clipboard-list"/>{t("startCount",lang)}</button></>}
         {mode==="counting"&&<><span style={{flex:1,fontSize:13,color:ACCENT,fontWeight:600}}><i className="ti ti-clipboard-list" style={{marginRight:6}}/>{t("countInProgress",lang)}</span><button style={g.btnP} onClick={save}><i className="ti ti-device-floppy"/>{t("save",lang)}</button><button style={g.btnS} onClick={()=>{setCounts({});setMode("view");}}>{t("cancel",lang)}</button></>}
-        {mode==="saved"&&<><span style={{flex:1,fontSize:13,color:ACCENT,fontWeight:600}}>✓ {lang==="en"?"Saved":"Guardado"} — {t("totalValue",lang)}: <strong>{fmt(totalVal,currency)}</strong></span><button style={g.btnS} onClick={exportInventory}><i className="ti ti-file-spreadsheet"/>{lang==="en"?"Export Excel":"Exportar Excel"}</button><button style={g.btnP} onClick={start}><i className="ti ti-refresh"/>{t("newCount",lang)}</button></>}
+        {mode==="saved"&&<><span style={{flex:1,fontSize:13,color:FC_OK,fontWeight:600}}><i className="ti ti-circle-check" aria-hidden="true" style={{marginRight:4}}/>{lang==="en"?"Saved":"Guardado"} — {t("totalValue",lang)}: <strong>{fmt(totalVal,currency)}</strong></span><button style={g.btnS} onClick={exportInventory}><i className="ti ti-file-spreadsheet"/>{lang==="en"?"Export Excel":"Exportar Excel"}</button><button style={g.btnP} onClick={start}><i className="ti ti-refresh"/>{t("newCount",lang)}</button></>}
       </div>
       {mode==="saved"&&prevVal!==null&&(
         <div style={{background:SURF,border:`1px solid ${BDR}`,borderRadius:12,padding:"14px 20px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
@@ -3307,7 +3357,7 @@ function Inventory() {
           </div>
           <div style={{textAlign:"right"}}>
             <div style={{fontSize:10,color:TEXT2}}>{lang==="en"?"Change":"Variación"}</div>
-            <div style={{fontSize:20,fontWeight:700,color:valDiff>=0?ACCENT:"#E24B4A",display:"flex",alignItems:"center",gap:4,justifyContent:"flex-end"}}>
+            <div style={{fontSize:20,fontWeight:700,color:valDiff>=0?ACCENT:"#C42B1C",display:"flex",alignItems:"center",gap:4,justifyContent:"flex-end"}}>
               <i className={`ti ${valDiff>=0?"ti-trending-up":"ti-trending-down"}`}/>
               {valDiff>=0?"+":""}{valDiff.toFixed(2)} ({valDiffPct>=0?"+":""}{valDiffPct.toFixed(1)}%)
             </div>
@@ -3322,12 +3372,12 @@ function Inventory() {
       {(mode==="counting"||mode==="saved")&&<>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:10}}>
           {[
-            {label:t("totalValue",lang),value:fmt(totalVal,currency),color:ACCENT},
+            {label:t("totalValue",lang),value:fmt(totalVal,currency),color:TEXT},
             {label:t("counted",lang),value:`${Object.values(counts).filter(c=>c.sealed!==""||c.loose!=="").length}/${ingredients.length}`,color:TEXT},
-            {label:t("outOfStock",lang),value:ingredients.filter(i=>{const c=dc?.[i.id];return c&&tot(i,c)===0}).length,color:"#E24B4A"},
+            {label:t("outOfStock",lang),value:ingredients.filter(i=>{const c=dc?.[i.id];return c&&tot(i,c)===0}).length,color:"#C42B1C"},
           ].map((s,i)=>(
-            <div key={i} style={{background:SURF,border:`1px solid ${BDR}`,borderRadius:10,padding:"12px 14px"}}>
-              <div style={{fontSize:10,color:TEXT2,marginBottom:4}}>{s.label}</div>
+            <div key={i} style={{background:SURF,border:`1px solid ${BDR}`,borderRadius:12,padding:"14px 16px"}}>
+              <div style={{fontSize:13,color:TEXT2,marginBottom:4}}>{s.label}</div>
               <div style={{fontSize:20,fontWeight:700,color:s.color}}>{s.value}</div>
             </div>
           ))}
@@ -3338,7 +3388,41 @@ function Inventory() {
         </select>
         {grouped.map(cat=>(
           <div key={cat.id} style={g.card}>
-            <div style={g.catH(cat.color)}><i className="ti ti-box" style={{fontSize:13}}/>{lang==="en"?cat.label_en:cat.label}<span style={{marginLeft:"auto",fontSize:11}}>Est. {fmt(cat.items.reduce((s,ing)=>{const c=dc?.[ing.id];return s+(c?val(ing,c):0);},0),currency)}</span></div>
+            <div style={g.catH(cat.color)}><span aria-hidden="true" style={{width:10,height:10,borderRadius:"50%",background:cat.color,flexShrink:0}}/>{lang==="en"?cat.label_en:cat.label}<span style={{marginLeft:"auto",fontSize:13,fontWeight:400,color:TEXT2}}>Est. {fmt(cat.items.reduce((s,ing)=>{const c=dc?.[ing.id];return s+(c?val(ing,c):0);},0),currency)}</span></div>
+            {isMobile ? (
+              <div>
+                {cat.items.map((ing, idx)=>{
+                  const c=dc?.[ing.id]||{sealed:"",loose:""};
+                  const t2=tot(ing,c);const v=val(ing,c);
+                  const numInp={...g.inp,width:"100%",textAlign:"center",fontSize:16,padding:"8px 6px"};
+                  return (
+                    <div key={ing.id} style={{position:"relative",padding:"12px 16px",display:"flex",flexDirection:"column",gap:8}}>
+                      {idx>0&&<span aria-hidden="true" style={{position:"absolute",left:16,right:0,top:0,height:1,background:BDR}}/>}
+                      <div style={{display:"flex",alignItems:"baseline",gap:8}}>
+                        <div style={{flex:1,minWidth:0}}>
+                          <div style={{fontSize:15,color:TEXT}}>{ing.name}</div>
+                          <div style={{fontSize:12,color:TEXT2}}>{currency}{getCostPerBaseUnit(ing).toFixed(3)}/{ing.unit_use}{ing.pack_size?` · 1 ${ing.unit_purchase} = ${ing.pack_size} ${ing.unit_use}`:""}</div>
+                        </div>
+                        <div style={{textAlign:"right",flexShrink:0}}>
+                          <div style={{fontSize:15,fontWeight:600,color:t2>0?TEXT:TEXT2}}>{t2>0?`${+t2.toFixed(2)} ${ing.unit_use}`:"—"}</div>
+                          {v>0&&<div style={{fontSize:12,color:TEXT2}}>{fmt(v,currency)}</div>}
+                        </div>
+                      </div>
+                      <div style={{display:"grid",gridTemplateColumns:ing.pack_size?"1fr 1fr":"1fr",gap:8}}>
+                        {ing.pack_size&&<label style={{display:"flex",flexDirection:"column",gap:3}}>
+                          <span style={{fontSize:12,color:TEXT2}}>{lang==="en"?"Sealed":"Cerrados"} ({ing.unit_purchase})</span>
+                          <input style={numInp} type="text" inputMode="decimal" placeholder="0" value={c.sealed} disabled={mode==="saved"} onChange={e=>upd(ing.id,"sealed",e.target.value)}/>
+                        </label>}
+                        <label style={{display:"flex",flexDirection:"column",gap:3}}>
+                          <span style={{fontSize:12,color:TEXT2}}>{lang==="en"?"Loose":"Sueltas"} ({ing.unit_use})</span>
+                          <input style={numInp} type="text" inputMode="decimal" placeholder="0" value={c.loose} disabled={mode==="saved"} onChange={e=>upd(ing.id,"loose",e.target.value)}/>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
             <div style={{overflowX:"auto"}}>
               <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
                 <thead><tr><th style={g.th}>{t("ingredient",lang)}</th><th style={g.th}>{currency}/{lang==="en"?"unit":"unidad"}</th><th style={g.th}>{t("sealedPacks",lang)}</th><th style={g.th}>{t("loosePacks",lang)}</th><th style={g.th}>{t("total",lang)}</th><th style={g.th}>{t("valueCol",lang)} {currency}</th></tr></thead>
@@ -3349,28 +3433,29 @@ function Inventory() {
                     const pu=getCostPerBaseUnit(ing);
                     return (
                       <tr key={ing.id} onMouseEnter={e=>e.currentTarget.style.background=SURF2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
-                        <td style={{...g.td,fontWeight:500}}>{ing.name}{ing.pack_size&&<div style={{fontSize:9,color:TEXT2}}>1 {ing.unit_purchase} = {ing.pack_size} {ing.unit_use}</div>}</td>
+                        <td style={{...g.td,fontWeight:500}}>{ing.name}{ing.pack_size&&<div style={{fontSize:11,color:TEXT2}}>1 {ing.unit_purchase} = {ing.pack_size} {ing.unit_use}</div>}</td>
                         <td style={{...g.td,color:TEXT2}}>{currency}{pu.toFixed(3)}/{ing.unit_use}</td>
                         <td style={g.td}>{ing.pack_size
                           ? <div>
-                              <div style={{fontSize:9,color:TEXT2,marginBottom:2}}>{lang==="en"?"packs":"empaques"} ({ing.unit_purchase})</div>
+                              <div style={{fontSize:11,color:TEXT2,marginBottom:2}}>{lang==="en"?"packs":"empaques"} ({ing.unit_purchase})</div>
                               <input style={{...g.inp,width:70,textAlign:"center"}} type="text" inputMode="decimal" placeholder="0" value={c.sealed} disabled={mode==="saved"} onChange={e=>upd(ing.id,"sealed",e.target.value)}/>
-                              {parseFloat(c.sealed)>0&&<div style={{fontSize:9,color:ACCENT,textAlign:"center"}}>={parseFloat(c.sealed)*ing.pack_size} {ing.unit_use}</div>}
+                              {parseFloat(c.sealed)>0&&<div style={{fontSize:11,color:TEXT2,textAlign:"center"}}>={parseFloat(c.sealed)*ing.pack_size} {ing.unit_use}</div>}
                             </div>
                           : <span style={{fontSize:11,color:TEXT2}}>N/A</span>}
                         </td>
                         <td style={g.td}>
-                          <div style={{fontSize:9,color:TEXT2,marginBottom:2}}>{ing.unit_use}</div>
+                          <div style={{fontSize:11,color:TEXT2,marginBottom:2}}>{ing.unit_use}</div>
                           <input style={{...g.inp,width:70,textAlign:"center"}} type="text" inputMode="decimal" placeholder="0" value={c.loose} disabled={mode==="saved"} onChange={e=>upd(ing.id,"loose",e.target.value)}/>
                         </td>
-                        <td style={{...g.td,fontWeight:700,color:t2>0?ACCENT:TEXT2}}>{t2>0?`${t2.toFixed(2)} ${ing.unit_use}`:"—"}</td>
-                        <td style={{...g.td,fontWeight:700,color:v>0?"#EF9F27":TEXT2}}>{v>0?fmt(v,currency):"—"}</td>
+                        <td style={{...g.td,fontWeight:600,color:t2>0?TEXT:TEXT2}}>{t2>0?`${t2.toFixed(2)} ${ing.unit_use}`:"—"}</td>
+                        <td style={{...g.td,fontWeight:600,color:v>0?TEXT:TEXT2}}>{v>0?fmt(v,currency):"—"}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
+            )}
           </div>
         ))}
       </>}
@@ -3409,9 +3494,9 @@ function Shopping() {
   return (
     <div style={{padding:20,display:"flex",flexDirection:"column",gap:16}}>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:10}}>
-        {[{label:t("totalItems",lang),value:items.length,color:TEXT},{label:t("pending",lang),value:items.filter(i=>!i.checked).length,color:"#EF9F27"},{label:t("alreadyBought",lang),value:fmt(totalChk,currency),color:ACCENT},{label:t("totalEst",lang),value:fmt(totalEst,currency),color:"#378ADD"}].map((s,i)=>(
-          <div key={i} style={{background:SURF,border:`1px solid ${BDR}`,borderRadius:10,padding:"12px 14px"}}>
-            <div style={{fontSize:10,color:TEXT2,marginBottom:4}}>{s.label}</div>
+        {[{label:t("totalItems",lang),value:items.length,color:TEXT},{label:t("pending",lang),value:items.filter(i=>!i.checked).length,color:"#9D5D00"},{label:t("alreadyBought",lang),value:fmt(totalChk,currency),color:ACCENT},{label:t("totalEst",lang),value:fmt(totalEst,currency),color:"#0062CC"}].map((s,i)=>(
+          <div key={i} style={{background:SURF,border:`1px solid ${BDR}`,borderRadius:12,padding:"14px 16px"}}>
+            <div style={{fontSize:13,color:TEXT2,marginBottom:4}}>{s.label}</div>
             <div style={{fontSize:18,fontWeight:700,color:s.color}}>{s.value}</div>
           </div>
         ))}
@@ -3420,7 +3505,7 @@ function Shopping() {
         {[["all",lang==="en"?"All":"Todo"],["provider",`📦 ${mainSupplier}`],["storerun",lang==="en"?"🛒 Store Run":"🛒 Store Run"]].map(([id,label])=>(
           <button key={id} style={{background:fGroup===id?SURF:"transparent",color:fGroup===id?TEXT:TEXT2,border:"none",borderRadius:8,padding:"7px 14px",fontSize:11,fontWeight:fGroup===id?600:400,cursor:"pointer"}} onClick={()=>setFGroup(id)}>
             {label}{id==="provider"&&providerItems.length>0&&<span style={{marginLeft:5,fontSize:9,background:"rgba(200,49,43,0.15)",color:ACCENT,padding:"1px 5px",borderRadius:99}}>{providerItems.length}</span>}
-            {id==="storerun"&&storeRunItems.length>0&&<span style={{marginLeft:5,fontSize:9,background:"rgba(55,138,221,0.2)",color:"#378ADD",padding:"1px 5px",borderRadius:99}}>{storeRunItems.length}</span>}
+            {id==="storerun"&&storeRunItems.length>0&&<span style={{marginLeft:5,fontSize:9,background:"rgba(0,98,204,0.2)",color:"#0062CC",padding:"1px 5px",borderRadius:99}}>{storeRunItems.length}</span>}
           </button>
         ))}
       </div>
@@ -3456,27 +3541,27 @@ function Shopping() {
                 <div style={{fontSize:13,fontWeight:500,textDecoration:item.checked?"line-through":"none"}}>{item.name}</div>
                 <div style={{display:"flex",gap:6,marginTop:2}}>
                   {item.group==="provider"&&<span style={{fontSize:9,background:"rgba(200,49,43,0.10)",color:ACCENT,padding:"1px 6px",borderRadius:99,fontWeight:600}}>📦 {mainSupplier}</span>}
-                  {item.group==="storerun"&&<span style={{fontSize:9,background:"rgba(55,138,221,0.15)",color:"#378ADD",padding:"1px 6px",borderRadius:99,fontWeight:600}}>🛒 Store Run</span>}
+                  {item.group==="storerun"&&<span style={{fontSize:9,background:"rgba(0,98,204,0.15)",color:"#0062CC",padding:"1px 6px",borderRadius:99,fontWeight:600}}>🛒 Store Run</span>}
                   {item.note&&<span style={{fontSize:10,color:TEXT2,fontStyle:"italic"}}>"{item.note}"</span>}
                 </div>
               </div>
               <input style={{...g.inp,width:60,textAlign:"center"}} type="text" inputMode="decimal" value={item.qty} onChange={e=>updQ(item.id,e.target.value)} onClick={e=>e.stopPropagation()}/>
               <span style={{fontSize:11,color:TEXT2}}>{item.unit}</span>
-              <span style={{fontWeight:700,color:"#EF9F27",fontSize:12,minWidth:60,textAlign:"right"}}>{fmt((parseFloat(item.qty)||0)*item.price,currency)}</span>
+              <span style={{fontWeight:700,color:"#9D5D00",fontSize:12,minWidth:60,textAlign:"right"}}>{fmt((parseFloat(item.qty)||0)*item.price,currency)}</span>
               <input style={{...g.inp,width:130,fontSize:11}} placeholder={lang==="en"?"Note...":"Nota..."} value={item.note} onChange={e=>updN(item.id,e.target.value)} onClick={e=>e.stopPropagation()}/>
               <button style={{...g.btnD,padding:"5px 9px"}} onClick={()=>rem(item.id)}><i className="ti ti-trash"/></button>
             </div>
           ))}
           <div style={{padding:"8px 14px",background:SURF2,display:"flex",justifyContent:"space-between",fontSize:11}}>
             <span style={{color:TEXT2}}>{cat.items.filter(i=>i.checked).length}/{cat.items.length} {t("bought",lang)}</span>
-            <span style={{fontWeight:700,color:"#EF9F27"}}>{t("subtotal",lang)}: {fmt(cat.items.reduce((s,i)=>s+(parseFloat(i.qty)||0)*i.price,0),currency)}</span>
+            <span style={{fontWeight:700,color:"#9D5D00"}}>{t("subtotal",lang)}: {fmt(cat.items.reduce((s,i)=>s+(parseFloat(i.qty)||0)*i.price,0),currency)}</span>
           </div>
         </div>
       ))}
       {items.length>0&&<div style={{background:SURF,border:`1px solid ${BDR}`,borderRadius:12,padding:"14px 20px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <div style={{display:"flex",gap:24}}>
           <div><div style={{fontSize:10,color:TEXT2}}>{t("alreadyBought",lang)}</div><div style={{fontSize:18,fontWeight:700,color:ACCENT}}>{fmt(totalChk,currency)}</div></div>
-          <div><div style={{fontSize:10,color:TEXT2}}>{t("pending",lang)}</div><div style={{fontSize:18,fontWeight:700,color:"#EF9F27"}}>{fmt(totalEst-totalChk,currency)}</div></div>
+          <div><div style={{fontSize:10,color:TEXT2}}>{t("pending",lang)}</div><div style={{fontSize:18,fontWeight:700,color:"#9D5D00"}}>{fmt(totalEst-totalChk,currency)}</div></div>
         </div>
         <div style={{textAlign:"right"}}><div style={{fontSize:10,color:TEXT2}}>{t("estTotal",lang)}</div><div style={{fontSize:22,fontWeight:700}}>{fmt(totalEst,currency)}</div></div>
       </div>}
@@ -3499,6 +3584,7 @@ function translateReason(reason, toLang) {
 
 function WasteLog() {
   const { ingredients, recipes, lang, currency, currentUser } = useApp();
+  const isMobile = useIsMobile();
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -3624,16 +3710,16 @@ function WasteLog() {
       {/* Summary cards */}
       <div style={{display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))", gap:10}}>
         {[
-          {label:lang==="en"?"Lost today":"Pérdida hoy",       value:fmt(todayCost,currency),  color:"#E24B4A"},
-          {label:lang==="en"?"Lost this week":"Esta semana",    value:fmt(weekCost,currency),   color:"#EF9F27"},
+          {label:lang==="en"?"Lost today":"Pérdida hoy",       value:fmt(todayCost,currency),  color:"#C42B1C"},
+          {label:lang==="en"?"Lost this week":"Esta semana",    value:fmt(weekCost,currency),   color:"#9D5D00"},
           {label:lang==="en"?"Total logged":"Total registrado", value:fmt(totalCost,currency),  color:TEXT},
           // #4 — top reason + % del total
-          {label:lang==="en"?"Top reason":"Mayor causa", value:topReason?translateReason(topReason[0],lang):"—", sub:topReason&&totalCost>0?`${topReasonPct}% ${lang==="en"?"of total":"del total"}`:null, color:ACCENT, small:true},
+          {label:lang==="en"?"Top reason":"Mayor causa", value:topReason?translateReason(topReason[0],lang):"—", sub:topReason&&totalCost>0?`${topReasonPct}% ${lang==="en"?"of total":"del total"}`:null, color:TEXT, small:true},
         ].map((s,i) => (
-          <div key={i} style={{background:SURF, border:`1px solid ${BDR}`, borderRadius:10, padding:"12px 14px"}}>
-            <div style={{fontSize:10, color:TEXT2, marginBottom:4}}>{s.label}</div>
-            <div style={{fontSize:s.small?12:20, fontWeight:700, color:s.color, lineHeight:1.3}}>{s.value}</div>
-            {s.sub && <div style={{fontSize:10, color:TEXT2, marginTop:2}}>{s.sub}</div>}
+          <div key={i} style={{background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"14px 16px"}}>
+            <div style={{fontSize:13, color:TEXT2, marginBottom:4}}>{s.label}</div>
+            <div style={{fontSize:s.small?15:20, fontWeight:700, color:s.color, lineHeight:1.3}}>{s.value}</div>
+            {s.sub && <div style={{fontSize:12, color:TEXT2, marginTop:2}}>{s.sub}</div>}
           </div>
         ))}
       </div>
@@ -3681,12 +3767,12 @@ function WasteLog() {
 
       {/* Form */}
       {showForm && <div style={{...g.card, padding:16, display:"flex", flexDirection:"column", gap:12}}>
-        <div style={{fontSize:13, fontWeight:700}}>{lang==="en"?"New waste entry":"Nuevo registro de desperdicio"}</div>
+        <div style={{fontSize:17, fontWeight:600}}>{lang==="en"?"New waste entry":"Nuevo registro de desperdicio"}</div>
 
         {/* Type selector */}
-        <div style={{display:"flex", gap:8}}>
-          {[["ingredient", lang==="en"?"🥩 Ingredient":"🥩 Ingrediente"], ["recipe", lang==="en"?"🍽️ Dish":"🍽️ Plato"]].map(([id, label]) => (
-            <button key={id} style={{flex:1, padding:"10px 14px", borderRadius:10, border:`2px solid ${form.type===id?ACCENT:BDR}`, background:form.type===id?"rgba(200,49,43,0.05)":SURF2, color:form.type===id?ACCENT:TEXT2, cursor:"pointer", fontSize:12, fontWeight:form.type===id?700:400}} onClick={()=>setForm(x=>({...x, type:id, item_id:"", item_name:"", unit:""}))}>
+        <div role="radiogroup" style={{display:"flex", gap:2, background:"rgba(120,120,128,0.12)", borderRadius:9, padding:2, maxWidth:360}}>
+          {[["ingredient", lang==="en"?"Ingredient":"Ingrediente"], ["recipe", lang==="en"?"Dish":"Plato"]].map(([id, label]) => (
+            <button key={id} type="button" role="radio" aria-checked={form.type===id} style={{flex:1, padding:"7px 14px", borderRadius:7, border:"none", background:form.type===id?SURF:"transparent", boxShadow:form.type===id?"0 1px 3px rgba(0,0,0,0.12)":"none", color:TEXT, cursor:"pointer", fontSize:13, fontWeight:form.type===id?600:400}} onClick={()=>setForm(x=>({...x, type:id, item_id:"", item_name:"", unit:""}))}>
               {label}
             </button>
           ))}
@@ -3737,7 +3823,7 @@ function WasteLog() {
         </div>
 
         {/* Cost preview */}
-        {form.item_id && form.quantity && <div style={{background:"rgba(226,75,74,0.06)", border:"1px solid rgba(226,75,74,0.2)", borderRadius:8, padding:"10px 14px", fontSize:12, color:"#E24B4A"}}>
+        {form.item_id && form.quantity && <div style={{background:"rgba(196,43,28,0.06)", border:"1px solid rgba(196,43,28,0.2)", borderRadius:8, padding:"10px 14px", fontSize:12, color:"#C42B1C"}}>
           <i className="ti ti-currency-dollar" style={{marginRight:6}}/>
           {lang==="en"?"Estimated loss:":"Pérdida estimada:"} <strong>{fmt(calcCost(form.type, form.item_id, form.quantity, form.unit),currency)}</strong>
         </div>}
@@ -3762,6 +3848,27 @@ function WasteLog() {
           <div style={{fontSize:11, color:TEXT2}}>{lang==="en"?"Use the button above to log your first entry":"Usa el botón de arriba para registrar el primero"}</div>
         </div>
       : <div style={g.card}>
+          {isMobile ? (
+            <div>
+              {filtered.map((log, idx) => (
+                <div key={log.id} style={{position:"relative",display:"flex",alignItems:"center",gap:10,padding:"10px 12px 10px 16px",minHeight:56}}>
+                  {idx>0&&<span aria-hidden="true" style={{position:"absolute",left:16,right:0,top:0,height:1,background:BDR}}/>}
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontSize:15,color:TEXT,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{log.item_name}</div>
+                    <div style={{fontSize:12,color:TEXT2}}>{new Date(log.logged_at).toLocaleDateString()} · {log.quantity} {log.unit} · {translateReason(log.reason, lang)}</div>
+                    {log.notes && <div style={{fontSize:12,color:TEXT2,fontStyle:"italic"}}>{log.notes}</div>}
+                  </div>
+                  <div style={{fontSize:15,fontWeight:600,color:FC_ERR,flexShrink:0}}>{fmt(parseFloat(log.cost||0),currency)}</div>
+                  {confirmDelete === log.id
+                    ? <>
+                        <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Yes, delete":"Sí, eliminar"} aria-label={lang==="en"?"Yes, delete":"Sí, eliminar"}><i className="ti ti-check" style={{fontSize:17}}/></button>
+                        <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setConfirmDelete(null)} title={lang==="en"?"Cancel":"Cancelar"} aria-label={lang==="en"?"Cancel":"Cancelar"}><i className="ti ti-x" style={{fontSize:17}}/></button>
+                      </>
+                    : <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Delete":"Eliminar"} aria-label={`${lang==="en"?"Delete":"Eliminar"}: ${log.item_name||""}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>}
+                </div>
+              ))}
+            </div>
+          ) : (
           <div style={{overflowX:"auto"}}>
             <table style={{width:"100%", borderCollapse:"collapse", fontSize:12}}>
               <thead><tr>
@@ -3779,24 +3886,24 @@ function WasteLog() {
                   <tr key={log.id} onMouseEnter={e=>e.currentTarget.style.background=SURF2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                     <td style={g.td}>{new Date(log.logged_at).toLocaleDateString()}</td>
                     <td style={g.td}>
-                      <span style={{fontSize:10, background:log.type==="ingredient"?"rgba(200,49,43,0.08)":"rgba(55,138,221,0.1)", color:log.type==="ingredient"?ACCENT:"#378ADD", padding:"2px 8px", borderRadius:99, fontWeight:600}}>
+                      <span style={g.badge(log.type==="ingredient"?"gray":"info")}>
                         {log.type==="ingredient"?(lang==="en"?"Ingredient":"Ingrediente"):(lang==="en"?"Dish":"Plato")}
                       </span>
                     </td>
                     <td style={{...g.td, fontWeight:600}}>{log.item_name}</td>
                     <td style={g.td}>{log.quantity} {log.unit}</td>
                     <td style={g.td}><span style={g.badge("warn")}>{translateReason(log.reason, lang)}</span></td>
-                    <td style={{...g.td, fontWeight:700, color:"#E24B4A"}}>{fmt(parseFloat(log.cost||0),currency)}</td>
+                    <td style={{...g.td, fontWeight:700, color:"#C42B1C"}}>{fmt(parseFloat(log.cost||0),currency)}</td>
                     <td style={{...g.td, color:TEXT2, fontStyle:"italic"}}>{log.notes||"—"}</td>
                     {/* #1 — delete with confirmation */}
                     <td style={g.td}>
                       {confirmDelete === log.id
                         ? <div style={{display:"flex", gap:4, alignItems:"center"}}>
-                            <span style={{fontSize:10, color:"#E24B4A", fontWeight:600}}>{lang==="en"?"Sure?":"¿Seguro?"}</span>
-                            <button style={{...g.btnD, background:"rgba(226,75,74,0.15)", color:"#E24B4A"}} onClick={()=>remove(log.id)}><i className="ti ti-check" style={{fontSize:12}}/></button>
-                            <button style={g.btnS} onClick={()=>setConfirmDelete(null)}><i className="ti ti-x" style={{fontSize:12}}/></button>
+                            <span style={{fontSize:12, color:FC_ERR, fontWeight:600}}>{lang==="en"?"Sure?":"¿Seguro?"}</span>
+                            <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Yes, delete":"Sí, eliminar"} aria-label={lang==="en"?"Yes, delete":"Sí, eliminar"}><i className="ti ti-check" style={{fontSize:17}}/></button>
+                            <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setConfirmDelete(null)} title={lang==="en"?"Cancel":"Cancelar"} aria-label={lang==="en"?"Cancel":"Cancelar"}><i className="ti ti-x" style={{fontSize:17}}/></button>
                           </div>
-                        : <button style={g.btnD} onClick={()=>remove(log.id)}><i className="ti ti-trash" style={{fontSize:12}}/>{lang==="en"?"Delete":"Eliminar"}</button>
+                        : <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Delete":"Eliminar"} aria-label={`${lang==="en"?"Delete":"Eliminar"}: ${log.item_name||""}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
                       }
                     </td>
                   </tr>
@@ -3804,10 +3911,11 @@ function WasteLog() {
               </tbody>
             </table>
           </div>
+          )}
           {/* #5 — footer total uses filtered */}
           <div style={{padding:"10px 16px", borderTop:`1px solid ${BDR}`, display:"flex", justifyContent:"flex-end", gap:20, fontSize:12}}>
             <span style={{color:TEXT2}}>{filtered.length} {lang==="en"?"entries":"registros"}{filter!=="all"?` (${lang==="en"?"filtered":"filtrado"})`:""}</span>
-            <span style={{fontWeight:700, color:"#E24B4A"}}>{lang==="en"?"Total lost:":"Total perdido:"} {fmt(filteredCost,currency)}</span>
+            <span style={{fontWeight:700, color:"#C42B1C"}}>{lang==="en"?"Total lost:":"Total perdido:"} {fmt(filteredCost,currency)}</span>
           </div>
         </div>
       }
@@ -3945,10 +4053,10 @@ function ShoppingList() {
       </div>
 
       {/* Column headers */}
-      <div style={{display:"grid", gridTemplateColumns:"1fr 90px 90px 90px", gap:8, padding:"4px 12px", fontSize:10, fontWeight:700, textTransform:"uppercase", letterSpacing:"0.05em"}}>
-        <span style={{color:TEXT2}}>{lang==="en"?"Ingredient / Supplier":"Ingrediente / Proveedor"}</span>
-        <span style={{textAlign:"center", color:"#16a34a"}}>{lang==="en"?"Par":"Par"}</span>
-        <span style={{textAlign:"center", color:"#C8312B"}}>{lang==="en"?"On hand":"En mano"}</span>
+      <div style={{display:"grid", gridTemplateColumns:window.innerWidth<768?"1fr 64px 64px 44px":"1fr 90px 90px 90px", gap:8, padding:"0 16px", fontSize:12, fontWeight:500, color:TEXT2}}>
+        <span>{lang==="en"?"Ingredient / Supplier":"Ingrediente / Proveedor"}</span>
+        <span style={{textAlign:"center"}}>{lang==="en"?"Par":"Par"}</span>
+        <span style={{textAlign:"center"}}>{lang==="en"?"On hand":"En mano"}</span>
         <span style={{textAlign:"center", color:TEXT2}}>{lang==="en"?"To order":"Pedir"}</span>
       </div>
 
@@ -3966,11 +4074,11 @@ function ShoppingList() {
         const supIngs = filtered.filter(i=>(i.supplier||"—")===sup);
         return (
           <div key={sup} style={g.card}>
-            <div style={{padding:"8px 14px", borderBottom:`1px solid ${BDR}`, background:SURF2, display:"flex", alignItems:"center", gap:8}}>
-              <i className="ti ti-building-store" style={{fontSize:13, color:ACCENT}}/>
-              <span style={{fontSize:12, fontWeight:700, color:ACCENT}}>{sup==="—"?(lang==="en"?"No supplier":"Sin proveedor"):sup}</span>
+            <div style={{padding:"12px 16px", borderBottom:`1px solid ${BDR}`, background:SURF, display:"flex", alignItems:"center", gap:8}}>
+              <i className="ti ti-building-store" aria-hidden="true" style={{fontSize:17, color:ACCENT}}/>
+              <span style={{fontSize:15, fontWeight:600, color:TEXT}}>{sup==="—"?(lang==="en"?"No supplier":"Sin proveedor"):sup}</span>
               {supIngs.filter(i=>needsOrder(i.id)).length > 0 && (
-                <span style={{marginLeft:"auto", fontSize:10, background:"rgba(200,49,43,0.1)", color:ACCENT, fontWeight:700, padding:"2px 8px", borderRadius:99}}>
+                <span style={{marginLeft:"auto", ...g.badge("err")}}>
                   {supIngs.filter(i=>needsOrder(i.id)).length} {lang==="en"?"to order":"por pedir"}
                 </span>
               )}
@@ -3982,16 +4090,17 @@ function ShoppingList() {
                 const need = par > 0 ? Math.max(0, par - oh) : 0;
                 const isLow = needsOrder(ing.id);
                 return (
-                  <div key={ing.id} style={{display:"grid", gridTemplateColumns:"1fr 90px 90px 90px", gap:8, alignItems:"center", padding:"10px 14px", borderBottom:idx<supIngs.length-1?`1px solid ${BDR}`:"none", background:isLow?"rgba(200,49,43,0.03)":"transparent"}}>
+                  <div key={ing.id} style={{display:"grid", gridTemplateColumns:window.innerWidth<768?"1fr 64px 64px 44px":"1fr 90px 90px 90px", gap:8, alignItems:"center", padding:"10px 16px", borderBottom:idx<supIngs.length-1?`1px solid ${BDR}`:"none"}}>
                     {/* Name */}
                     <div>
-                      <div style={{fontSize:13, fontWeight:500, color:isLow?ACCENT:TEXT}}>{ing.name}</div>
-                      <div style={{fontSize:10, color:TEXT2}}>{ing.unit_purchase}</div>
+                      <div style={{fontSize:15, color:TEXT}}>{ing.name}</div>
+                      <div style={{fontSize:12, color:TEXT2}}>{ing.unit_purchase}</div>
                     </div>
                     {/* Par */}
                     <input
                       type="text" inputMode="decimal"
-                      style={{...g.inp, textAlign:"center", fontSize:13, padding:"5px 8px", borderBottom:"2px solid #16a34a", color:"#16a34a", fontWeight:600}}
+                      aria-label={`Par: ${ing.name}`}
+                      style={{...g.inp, textAlign:"center", fontSize:window.innerWidth<768?16:14, padding:"6px 8px", background:SURF2, border:"1px solid transparent", fontWeight:600}}
                       placeholder="—"
                       value={pars[ing.id]||""}
                       onChange={e=>setPar(ing.id, e.target.value)}
@@ -3999,13 +4108,14 @@ function ShoppingList() {
                     {/* On hand */}
                     <input
                       type="text" inputMode="decimal"
-                      style={{...g.inp, textAlign:"center", fontSize:13, padding:"5px 8px", borderBottom:`2px solid ${ACCENT}`, color:ACCENT, fontWeight:600}}
+                      aria-label={`${lang==="en"?"On hand":"En mano"}: ${ing.name}`}
+                      style={{...g.inp, textAlign:"center", fontSize:window.innerWidth<768?16:14, padding:"6px 8px", background:SURF2, border:"1px solid transparent", fontWeight:600}}
                       placeholder="0"
                       value={onHand[ing.id]||""}
                       onChange={e=>setOH(ing.id, e.target.value)}
                     />
                     {/* To order */}
-                    <div style={{textAlign:"center", fontWeight:700, fontSize:13, color: need>0 ? ACCENT : FC_OK}}>
+                    <div style={{textAlign:"center", fontWeight:700, fontSize:15, color: need>0 ? ACCENT : FC_OK}}>
                       {par > 0 ? (need > 0 ? need : <i className="ti ti-check" style={{color:FC_OK}}/>) : <span style={{color:TEXT2, fontSize:11}}>—</span>}
                     </div>
                   </div>
@@ -4230,7 +4340,7 @@ function ShoppingListOLD() {
               {[...ingredients].sort((a,b)=>a.name.localeCompare(b.name)).map(i=>(
                 <option key={i.id} value={i.name}>{i.name}</option>
               ))}
-              <option value="__custom">✏️ {lang==="en"?"Write manually...":"Escribir manualmente..."}</option>
+              <option value="__custom">{lang==="en"?"Write manually...":"Escribir manualmente..."}</option>
             </select>
           </div>
           {form.name==="__custom"&&<div style={{flex:2, minWidth:150, display:"flex", flexDirection:"column", gap:4}}>
@@ -4744,8 +4854,8 @@ function UserModal({user:init,isNew,onSave,onClose,MODS,lang}) {
   };
   const permState=(mod)=>f.permissions[mod]||null;
   const permLabel=(v)=>v===null?(lang==="en"?"No access":"Sin acceso"):v==="view"?(lang==="en"?"View only":"Solo ver"):(lang==="en"?"View & edit":"Ver y editar");
-  const permColor=(v)=>v===null?TEXT2:v==="view"?"#378ADD":ACCENT;
-  const permBg=(v)=>v===null?"transparent":v==="view"?"rgba(55,138,221,0.10)":"rgba(200,49,43,0.08)";
+  const permColor=(v)=>v===null?TEXT2:v==="view"?"#0062CC":ACCENT;
+  const permBg=(v)=>v===null?"transparent":v==="view"?"rgba(0,98,204,0.10)":"rgba(200,49,43,0.08)";
   const permIcon=(v)=>v===null?"ti-ban":v==="view"?"ti-eye":"ti-pencil";
   return (
     <div style={g.modal}>
@@ -4753,7 +4863,7 @@ function UserModal({user:init,isNew,onSave,onClose,MODS,lang}) {
         {/* Header */}
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
           <div>
-            <div style={{fontSize:14,fontWeight:700}}>{isNew?(lang==="en"?"Add team member":"Añadir miembro"):(lang==="en"?"Edit member":"Editar miembro")}</div>
+            <div style={{fontSize:17,fontWeight:600}}>{isNew?(lang==="en"?"Add team member":"Añadir miembro"):(lang==="en"?"Edit member":"Editar miembro")}</div>
             {isNew&&<div style={{fontSize:11,color:TEXT2,marginTop:2}}>{lang==="en"?"They'll log in with these credentials at the same URL":"Usarán estas credenciales para entrar a la misma URL"}</div>}
           </div>
           <button style={g.btnS} onClick={onClose}><i className="ti ti-x"/></button>
@@ -4798,7 +4908,7 @@ function UserModal({user:init,isNew,onSave,onClose,MODS,lang}) {
 
         {/* Permissions — toggle buttons */}
         {f.role!=="admin"
-          ? <div style={{background:SURF2,borderRadius:10,padding:"12px 14px",display:"flex",flexDirection:"column",gap:4}}>
+          ? <div style={{background:SURF2,borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:4}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
                 <div style={{fontSize:12,fontWeight:600}}><i className="ti ti-lock" style={{marginRight:6,color:ACCENT}}/>{lang==="en"?"Module permissions":"Permisos por módulo"}</div>
                 <div style={{display:"flex",gap:4}}>
@@ -5070,7 +5180,7 @@ export default function App() {
     return (
       <div style={{ minHeight:"100vh", background:BG, color:TEXT, display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif", padding:20 }}>
         <div style={{ textAlign:"center", maxWidth:400 }}>
-          <i className="ti ti-alert-triangle" style={{ fontSize:36, color:"#E24B4A", display:"block", marginBottom:12 }}/>
+          <i className="ti ti-alert-triangle" style={{ fontSize:36, color:"#C42B1C", display:"block", marginBottom:12 }}/>
           <div style={{ fontSize:14, fontWeight:700, marginBottom:6 }}>Error de conexión con la base de datos</div>
           <div style={{ fontSize:12, color:TEXT2 }}>{dbError}</div>
         </div>
@@ -5135,7 +5245,7 @@ export default function App() {
                 <div style={g.avt(ROLE_COLORS[currentUser.role]||TEXT2)}>{currentUser.avatar}</div>
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ fontSize:12, fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", color:TEXT }}>{currentUser.name}</div>
-                  <span style={{ fontSize:10, background:`${ROLE_COLORS[currentUser.role]}15`, color:ROLE_COLORS[currentUser.role], padding:"1px 6px", borderRadius:4, fontWeight:600 }}>{currentUser.role}</span>
+                  <span style={{ fontSize:12, color:TEXT2 }}>{({admin:{es:"Administrador",en:"Administrator"},chef:{es:"Chef",en:"Chef"},employee:{es:"Empleado",en:"Employee"}}[currentUser.role]||{es:currentUser.role,en:currentUser.role})[lang==="en"?"en":"es"]}</span>
                 </div>
               </div>
             </div>}
@@ -5154,7 +5264,7 @@ export default function App() {
                 </span>
                 <div style={{ display:"flex", alignItems:"center", gap:8 }}>
                   {page!=="settings" && !canEdit(page) && canAccess(page) && (
-                    <span style={{ fontSize:10, color:"#378ADD", background:"rgba(55,138,221,0.08)", padding:"3px 8px", borderRadius:4, fontWeight:600 }}>
+                    <span style={{ fontSize:10, color:"#0062CC", background:"rgba(0,98,204,0.08)", padding:"3px 8px", borderRadius:4, fontWeight:600 }}>
                       <i className="ti ti-eye" style={{ marginRight:4 }}/>Solo lectura
                     </span>
                   )}
@@ -5170,7 +5280,7 @@ export default function App() {
                 {canAccess(page)||page==="settings"
                   ? PAGES[page]||null
                   : <div style={{ display:"flex", alignItems:"center", justifyContent:"center", flexDirection:"column", gap:14, color:TEXT2, padding:60 }}>
-                      <i className="ti ti-lock" style={{ fontSize:48, color:"#E24B4A" }}/>
+                      <i className="ti ti-lock" style={{ fontSize:48, color:"#C42B1C" }}/>
                       <div style={{ fontSize:14, fontWeight:600, color:TEXT }}>Acceso restringido</div>
                       <div style={{ fontSize:12 }}>No tienes permiso para ver este módulo.</div>
                     </div>
