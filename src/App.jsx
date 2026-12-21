@@ -651,10 +651,10 @@ function Register({ onBack }) {
                 <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
                   <label style={g.lbl}>Password</label>
                   <div style={{ position:"relative" }}>
-                    <input style={{ ...g.inp, paddingRight:40 }} type={show?"text":"password"} placeholder="Min 6 characters" value={pwd}
+                    <input style={{ ...g.inp, paddingRight:48 }} type={show?"text":"password"} placeholder="Min 6 characters" value={pwd}
                       onChange={e=>{setPwd(e.target.value);setErr("");}}/>
-                    <button style={{ position:"absolute", right:10, top:"50%", transform:"translateY(-50%)", background:"none", border:"none", color:TEXT2, cursor:"pointer" }}
-                      onClick={()=>setShow(v=>!v)}><i className={`ti ${show?"ti-eye-off":"ti-eye"}`}/></button>
+                    <button type="button" style={{ position:"absolute", right:2, top:"50%", transform:"translateY(-50%)", width:44, height:44, display:"flex", alignItems:"center", justifyContent:"center", background:"none", border:"none", color:TEXT2, cursor:"pointer", borderRadius:10 }}
+                      onClick={()=>setShow(v=>!v)} aria-label={show?"Hide password":"Show password"} title={show?"Hide password":"Show password"} aria-pressed={show}><i className={`ti ${show?"ti-eye-off":"ti-eye"}`} style={{ fontSize:20 }}/></button>
                   </div>
                 </div>
                 <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
@@ -937,12 +937,15 @@ function Login() {
           <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
             <label style={g.lbl}>{lang==="es"?"Contraseña":"Password"}</label>
             <div style={{ position:"relative" }}>
-              <input style={{ ...g.inp, paddingRight:40 }} type={show?"text":"password"} placeholder="••••••••" value={pwd}
+              <input style={{ ...g.inp, paddingRight:48 }} type={show?"text":"password"} placeholder="••••••••" value={pwd}
                 onChange={e => { setPwd(e.target.value); setErr(""); }}
                 onKeyDown={e => e.key === "Enter" && login()} />
-              <button style={{ position:"absolute", right:10, top:"50%", transform:"translateY(-50%)", background:"none", border:"none", color:TEXT2, cursor:"pointer" }}
-                onClick={() => setShow(v => !v)}>
-                <i className={`ti ${show?"ti-eye-off":"ti-eye"}`}/>
+              <button type="button" style={{ position:"absolute", right:2, top:"50%", transform:"translateY(-50%)", width:44, height:44, display:"flex", alignItems:"center", justifyContent:"center", background:"none", border:"none", color:TEXT2, cursor:"pointer", borderRadius:10 }}
+                onClick={() => setShow(v => !v)}
+                aria-label={show ? (lang==="es"?"Ocultar contraseña":"Hide password") : (lang==="es"?"Mostrar contraseña":"Show password")}
+                title={show ? (lang==="es"?"Ocultar contraseña":"Hide password") : (lang==="es"?"Mostrar contraseña":"Show password")}
+                aria-pressed={show}>
+                <i className={`ti ${show?"ti-eye-off":"ti-eye"}`} style={{ fontSize:20 }}/>
               </button>
             </div>
           </div>
