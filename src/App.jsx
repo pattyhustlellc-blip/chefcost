@@ -212,21 +212,23 @@ const UNIT_TO_BASE = {
   // Weight → grams
   "g":      1,
   "kg":     1000,
-  "oz":     28.3495,
-  "lb":     453.592,
+  "oz":     28.349523125,
+  "lb":     453.59237,
   // Volume → ml
   "ml":     1,
   "L":      1000,
-  "fl oz":  29.5735,
-  "qt":     946.353,
-  "gal":    3785.41,
-  "taza":   236.588,
-  "cup":    236.588,
-  "tbsp":   14.7868,
-  "tsp":    4.92892,
+  "fl oz":  29.5735295625,
+  "qt":     946.352946,
+  "gal":    3785.411784,
+  "taza":   236.5882365,
+  "cup":    236.5882365,
+  "tbsp":   14.78676478125,
+  "tsp":    4.92892159375,
 };
 const WEIGHT_UNITS = new Set(["g","kg","oz","lb"]);
 const VOLUME_UNITS = new Set(["ml","L","fl oz","qt","gal","taza","cup","tbsp","tsp"]);
+// Count units → pieces (ct). Separate from UNIT_TO_BASE, which only holds weight/volume.
+const COUNT_TO_CT = { "ct":1, "docena":12, "dozen":12 };
 
 // ─── COUNTRY / CURRENCY / UNIT SYSTEM ────────────────────────────────────────
 const COUNTRIES = [
@@ -272,6 +274,8 @@ function defaultUnits(unitSystem) {
 
 function convertUnits(qty, fromUnit, toUnit) {
   if (!fromUnit || !toUnit || fromUnit === toUnit) return qty;
+  // Count ↔ count (ct ↔ dozen)
+  if (COUNT_TO_CT[fromUnit] && COUNT_TO_CT[toUnit]) return qty * (COUNT_TO_CT[fromUnit] / COUNT_TO_CT[toUnit]);
   const fromBase = UNIT_TO_BASE[fromUnit];
   const toBase   = UNIT_TO_BASE[toUnit];
   if (!fromBase || !toBase) return qty; // Can't convert (count units like ct, case, etc.)
@@ -309,6 +313,16 @@ function getCostPerBaseUnit(ing) {
   return price;
 }
 
+// Quantity of a sub-recipe expressed in that sub-recipe's yield unit.
+// Same-category units convert exactly. Weight ↔ volume uses grams ≈ ml (water density),
+// which is what the totals already did; count/blank units are taken as-is.
+function prepQtyInYieldUnit(qty, unit, yieldUnit) {
+  if (COUNT_TO_CT[unit] && COUNT_TO_CT[yieldUnit]) return convertUnits(qty, unit, yieldUnit);
+  const recipeBase = UNIT_TO_BASE[unit] || 0;
+  const yieldBase  = UNIT_TO_BASE[yieldUnit] || 0;
+  return (recipeBase > 0 && yieldBase > 0) ? qty * (recipeBase / yieldBase) : qty;
+}
+
 function calcRecipe(recipe, ings, allRecipes=[]) {
   const raw = recipe.ingredients.reduce((s, ri) => {
     const recipeQty = parseFloat(ri.qty) || 0;
@@ -321,9 +335,7 @@ function calcRecipe(recipe, ings, allRecipes=[]) {
       const yieldAmt = parseFloat(prepRecipe.total_yield) || parseFloat(prepRecipe.portions) || 1;
       const yieldUnit = prepRecipe.yield_unit || prepRecipe.portion_unit || "L";
       const costPerYieldUnit = prepCost.total / yieldAmt;
-      const recipeBase = UNIT_TO_BASE[recipeUnit] || 0;
-      const yieldBase = UNIT_TO_BASE[yieldUnit] || 0;
-      const effectiveQty = (recipeBase > 0 && yieldBase > 0) ? recipeQty * (recipeBase / yieldBase) : recipeQty;
+      const effectiveQty = prepQtyInYieldUnit(recipeQty, recipeUnit, yieldUnit);
       return s + effectiveQty * costPerYieldUnit;
     }
 
@@ -351,7 +363,7 @@ function calcRecipe(recipe, ings, allRecipes=[]) {
     const qtyInIngUnit = convertUnits(recipeQty, recipeUnit, ingUnitUse);
     return s + qtyInIngUnit * getCostPerBaseUnit(ing);
   }, 0);
-  const waste  = raw * (parseFloat(recipe.waste_pct) / 100);
+  const waste  = raw * ((parseFloat(recipe.waste_pct) || 0) / 100);
   const total  = raw + waste;
   const cpp    = total / (parseFloat(recipe.portions) || 1);
   const margin = recipe.selling_price > 0 ? ((recipe.selling_price - cpp) / recipe.selling_price) * 100 : 0;
@@ -359,7 +371,7 @@ function calcRecipe(recipe, ings, allRecipes=[]) {
 }
 
 
-function mColor(p) { return p >= 65 ? ACCENT : p >= 45 ? "#EF9F27" : "#E24B4A"; }
+function mColor(p) { return p >= 65 ? FC_OK : p >= 45 ? FC_WARN : FC_ERR; }
 function mType(p)  { return p >= 65 ? "ok"   : p >= 45 ? "warn"    : "err";     }
 
 // ─── shared styles ──────────────────────────────────────────────────────────
@@ -597,7 +609,7 @@ function Onboarding({ onDone }) {
   const { lang, setPage, currentUser, unitSystem, ingredients, setIngredients } = useApp();
   const [step, setStep] = useState(1); // 1=welcome, 2=ingredient, 3=recipe, 4=done
   const _odu = defaultUnits(unitSystem);
-  const [ing, setIng]   = useState({ name:"", category:"", supplier:"", unit_purchase:_odu.unit_purchase, unit_use:_odu.unit_use, price:"", pack_size:"1" });
+  const [ing, setIng]   = useState({ name:"", category:"", supplier:"", unit_purchase:_odu.unit_purchase, unit_use:_odu.unit_use, price:"", pack_size:"" });
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [err, setErr]   = useState("");
@@ -618,7 +630,7 @@ function Onboarding({ onDone }) {
       unit_use: ing.unit_use,
       price: parseFloat(ing.price),
       prev_price: parseFloat(ing.price),
-      pack_size: parseFloat(ing.pack_size) || 1,
+      pack_size: parseFloat(ing.pack_size) || null,
       restaurant_id: rid,
     };
     const { data, error } = await supabase.from("ingredients").insert(row).select().single();
@@ -1566,7 +1578,8 @@ function IngModal({ item, onSave, onClose, isNew, lang }) {
   const useIsWeight      = WEIGHT_UNITS.has(f.unit_use);
   const useIsVolume      = VOLUME_UNITS.has(f.unit_use);
   const crossCategory    = (purchaseIsWeight && useIsVolume) || (purchaseIsVolume && useIsWeight);
-  const noAutoConvert    = !UNIT_TO_BASE[f.unit_purchase] || !UNIT_TO_BASE[f.unit_use] || crossCategory;
+  const bothCount        = !!COUNT_TO_CT[f.unit_purchase] && !!COUNT_TO_CT[f.unit_use];
+  const noAutoConvert    = !bothCount && (!UNIT_TO_BASE[f.unit_purchase] || !UNIT_TO_BASE[f.unit_use] || crossCategory);
   const needsPackSize    = f.unit_purchase && f.unit_use && f.unit_purchase !== f.unit_use
     && noAutoConvert && !f.pack_size;
   return (
@@ -2509,8 +2522,7 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
             const yieldAmt = prepRec ? (parseFloat(prepRec.total_yield)||parseFloat(prepRec.portions)||1) : 1;
             const yieldUnit = prepRec ? (prepRec.yield_unit||prepRec.portion_unit||"L") : "L";
             const costPerYieldUnit = prepCost ? prepCost.total / yieldAmt : 0;
-            const qtyInYieldUnit = convertUnits(parseFloat(ri.qty)||0, ri.unit, yieldUnit);
-            const lc = costPerYieldUnit * (qtyInYieldUnit !== parseFloat(ri.qty) ? qtyInYieldUnit : (parseFloat(ri.qty)||0));
+            const lc = costPerYieldUnit * prepQtyInYieldUnit(parseFloat(ri.qty)||0, ri.unit && ri.unit.trim() ? ri.unit : "", yieldUnit);
             return (
               <div key={ri.id||idx} style={{display:"flex",gap:8,alignItems:"flex-end",background:"rgba(55,138,221,0.06)",border:"1px solid rgba(55,138,221,0.2)",borderRadius:8,padding:"8px 10px"}}>
                 <div style={{flex:2,display:"flex",flexDirection:"column",gap:4}}>
