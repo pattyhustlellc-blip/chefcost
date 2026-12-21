@@ -272,6 +272,37 @@ function defaultUnits(unitSystem) {
     : { unit_purchase: DEFAULT_UNIT_PURCHASE_METRIC,   unit_use: DEFAULT_UNIT_USE_METRIC   };
 }
 
+function unitCat(u) {
+  return WEIGHT_UNITS.has(u) ? "weight" : VOLUME_UNITS.has(u) ? "volume" : COUNT_TO_CT[u] ? "count" : "";
+}
+
+// Quantity expressed in ing.unit_use, or null when it can't be converted.
+// Same category converts exactly; weight <-> volume only when the ingredient has a
+// density (density_g_ml, entered as "weight of 1 cup"); package units only if identical.
+function strictConvert(qty, from, ing) {
+  const to = ing && ing.unit_use;
+  if (!from || !to) return null;
+  if (from === to) return qty;
+  const a = unitCat(from), b = unitCat(to);
+  if (a && a === b) return convertUnits(qty, from, to);
+  const d = parseFloat(ing.density_g_ml) || 0;
+  if (d > 0 && ((a === "weight" && b === "volume") || (a === "volume" && b === "weight"))) {
+    const base = qty * UNIT_TO_BASE[from];
+    return (a === "weight" ? base / d : base * d) / UNIT_TO_BASE[to];
+  }
+  return null;
+}
+
+// For recipes and waste: like strictConvert, but falls back to the raw quantity (old behavior).
+// ok=false flags weight <-> volume without a density, so the UI can warn.
+function qtyInIngUse(qty, unit, ing) {
+  if (!unit) return { qty, ok: true };
+  const v = strictConvert(qty, unit, ing);
+  if (v != null) return { qty: v, ok: true };
+  const a = unitCat(unit), b = unitCat(ing.unit_use);
+  return { qty, ok: !((a === "weight" && b === "volume") || (a === "volume" && b === "weight")) };
+}
+
 function convertUnits(qty, fromUnit, toUnit) {
   if (!fromUnit || !toUnit || fromUnit === toUnit) return qty;
   // Count ↔ count (ct ↔ dozen)
@@ -308,8 +339,8 @@ function getCostPerBaseUnit(ing) {
   const unitUse = ing.unit_use;
   if (packSize > 0) return price / packSize;
   if (unitPurchase === unitUse) return price;
-  const converted = convertUnits(1, unitPurchase, unitUse);
-  if (converted !== 1) return price / converted;
+  const converted = strictConvert(1, unitPurchase, ing);
+  if (converted != null && converted > 0) return price / converted;
   return price;
 }
 
@@ -323,6 +354,52 @@ function prepQtyInYieldUnit(qty, unit, yieldUnit) {
   return (recipeBase > 0 && yieldBase > 0) ? qty * (recipeBase / yieldBase) : qty;
 }
 
+// How much a sub-recipe batch yields, and in which unit.
+// total_yield wins; otherwise portions × portion size (in the portion unit); otherwise portions.
+function prepYield(prep) {
+  const ty = parseFloat(prep.total_yield);
+  if (ty > 0) return { amt: ty, unit: prep.yield_unit || prep.portion_unit || "L" };
+  const n = parseFloat(prep.portions) || 1;
+  const ps = parseFloat(prep.portion_size);
+  if (ps > 0) return { amt: n * ps, unit: prep.portion_unit || prep.yield_unit || "L" };
+  return { amt: n, unit: prep.yield_unit || prep.portion_unit || "L" };
+}
+
+// How an invoice line should update an EXISTING ingredient without breaking its units.
+// Returns { ok:true, price, pack_size (null = keep), costPerUse } in the ingredient's own
+// units, or { ok:false, reason:"noprice"|"units" } when it can't be done safely.
+function invoiceUpdatePlan(item, ex) {
+  const price = parseFloat(item.unit_price) || 0;
+  if (!(price > 0)) return { ok:false, reason:"noprice" };
+  const pack = parseFloat(item.pack_size) || 0;
+  const ip = item.unit_purchase || item.unit || "";
+  const iu = item.unit_use || ip;
+  const exPack = parseFloat(ex.pack_size) || 0;
+  const mk = (p, pk) => ({ ok:true, price:p, pack_size:pk, costPerUse:getCostPerBaseUnit({ ...ex, price:p, pack_size: pk != null ? pk : ex.pack_size }) });
+  // 1) Same purchase unit and the invoice says what's inside → its price + contents (in the ingredient's unit of use)
+  if (ip === ex.unit_purchase && pack > 0) {
+    const n = strictConvert(pack, iu, ex);
+    if (n != null && n > 0) {
+      const auto = exPack === 0 ? strictConvert(1, ex.unit_purchase, ex) : null;
+      if (auto != null && Math.abs(auto - n) < 1e-9) return mk(price, null); // lb→oz converts on its own
+      return mk(price, n);
+    }
+  }
+  // 2) Same purchase unit, no contents → same structure, new price
+  if (ip === ex.unit_purchase && pack === 0) return mk(price, null);
+  // 3) Different units → through the cost of one unit of use, then back to the ingredient's purchase unit
+  const invUnit = pack > 0 ? iu : ip;
+  const perInvUnit = pack > 0 ? price / pack : price;
+  const usesPerInvUnit = strictConvert(1, invUnit, ex);
+  if (usesPerInvUnit != null && usesPerInvUnit > 0) {
+    const cpu0 = getCostPerBaseUnit(ex), p0 = parseFloat(ex.price) || 0;
+    const usesPerPurchase = (cpu0 > 0 && p0 > 0) ? p0 / cpu0
+      : (exPack > 0 ? exPack : (strictConvert(1, ex.unit_purchase, ex) || 1));
+    return mk((perInvUnit / usesPerInvUnit) * usesPerPurchase, null);
+  }
+  return { ok:false, reason:"units" };
+}
+
 function calcRecipe(recipe, ings, allRecipes=[]) {
   const raw = recipe.ingredients.reduce((s, ri) => {
     const recipeQty = parseFloat(ri.qty) || 0;
@@ -332,8 +409,7 @@ function calcRecipe(recipe, ings, allRecipes=[]) {
       const prepRecipe = allRecipes.find(r => r.id === ri.prep_id);
       if (!prepRecipe) return s;
       const prepCost = calcRecipe(prepRecipe, ings, allRecipes);
-      const yieldAmt = parseFloat(prepRecipe.total_yield) || parseFloat(prepRecipe.portions) || 1;
-      const yieldUnit = prepRecipe.yield_unit || prepRecipe.portion_unit || "L";
+      const { amt: yieldAmt, unit: yieldUnit } = prepYield(prepRecipe);
       const costPerYieldUnit = prepCost.total / yieldAmt;
       const effectiveQty = prepQtyInYieldUnit(recipeQty, recipeUnit, yieldUnit);
       return s + effectiveQty * costPerYieldUnit;
@@ -342,34 +418,43 @@ function calcRecipe(recipe, ings, allRecipes=[]) {
     const ing = ings.find(i => i.id === ri.ing_id);
     if (!ing) return s;
 
-    const ingUnitUse = ing.unit_use;
-    const recipeUnitBase = UNIT_TO_BASE[recipeUnit] || 0;
-    const ingUnitBase = UNIT_TO_BASE[ingUnitUse] || 0;
-
-    // If both units are convertible (weight↔weight or volume↔volume)
-    if (recipeUnitBase > 0 && ingUnitBase > 0) {
-      // Check same category
-      const recipeIsWeight = WEIGHT_UNITS.has(recipeUnit);
-      const ingIsWeight = WEIGHT_UNITS.has(ingUnitUse);
-      if (recipeIsWeight === ingIsWeight) {
-        // Convert via base: qty in recipe unit → grams/ml → ing unit
-        const qtyInBase = recipeQty * recipeUnitBase;
-        const qtyInIngUnit = qtyInBase / ingUnitBase;
-        return s + qtyInIngUnit * getCostPerBaseUnit(ing);
-      }
-    }
-
-    // Count units or cross-category: use direct cost per unit_use
-    const qtyInIngUnit = convertUnits(recipeQty, recipeUnit, ingUnitUse);
-    return s + qtyInIngUnit * getCostPerBaseUnit(ing);
+    return s + qtyInIngUse(recipeQty, recipeUnit, ing).qty * getCostPerBaseUnit(ing);
   }, 0);
-  const waste  = raw * ((parseFloat(recipe.waste_pct) || 0) / 100);
-  const total  = raw + waste;
+  // Waste % is product lost (trim, spillage): what you buy = what you use ÷ (1 − waste%).
+  // Capped at 95% so a typo can't divide by zero.
+  const wPct   = Math.min(Math.max(parseFloat(recipe.waste_pct) || 0, 0), 95);
+  const total  = raw / (1 - wPct / 100);
+  const waste  = total - raw;
   const cpp    = total / (parseFloat(recipe.portions) || 1);
   const margin = recipe.selling_price > 0 ? ((recipe.selling_price - cpp) / recipe.selling_price) * 100 : 0;
   return { raw, waste, total, cpp, margin };
 }
 
+
+// Ingredient columns added by optional SQL files in _workspace/sql. If one doesn't exist
+// yet in Supabase, the save is retried without it instead of failing.
+const OPTIONAL_ING_COLS = ["price_history", "density_g_ml"];
+async function saveIngredientRow(op, fields, id) {
+  const f = { ...fields };
+  const dropped = [];
+  for (let i = 0; i <= OPTIONAL_ING_COLS.length; i++) {
+    const res = op === "update"
+      ? await supabase.from("ingredients").update(f).eq("id", id)
+      : await supabase.from("ingredients").insert(f).select().single();
+    const msg = (res.error && res.error.message) || "";
+    const col = res.error && OPTIONAL_ING_COLS.find(c => msg.includes(c) && c in f);
+    if (!col) return { ...res, dropped };
+    delete f[col];
+    dropped.push(col);
+  }
+  return { error: { message: "save failed" }, dropped };
+}
+function warnDensityNotSaved(dropped, fields, lang) {
+  if (dropped.includes("density_g_ml") && fields.density_g_ml)
+    alert(lang === "en"
+      ? "Saved, except \"Weight of 1 cup\": the database needs the new column first (_workspace/sql/03-add-ingredient-density.sql)."
+      : "Guardado, menos el \"Peso de 1 taza\": primero hay que agregar la columna nueva en la base de datos (_workspace/sql/03-add-ingredient-density.sql).");
+}
 
 function mColor(p) { return p >= 65 ? FC_OK : p >= 45 ? FC_WARN : FC_ERR; }
 function mType(p)  { return p >= 65 ? "ok"   : p >= 45 ? "warn"    : "err";     }
@@ -1414,27 +1499,21 @@ function Ingredients() {
     } else {
       if (newPrice > 0) priceHistory = [{ date: new Date().toISOString().slice(0,10), price: newPrice }];
     }
-    const clean = { ...u, restaurant_id: rid, price:newPrice, prev_price:parseFloat(u.prev_price)||0, pack_size:u.pack_size?parseFloat(u.pack_size):null, price_history: JSON.stringify(priceHistory) };
+    const dens = parseFloat(u.density_g_ml);
+    const clean = { ...u, restaurant_id: rid, price:newPrice, prev_price:parseFloat(u.prev_price)||0, pack_size:u.pack_size?parseFloat(u.pack_size):null, density_g_ml: dens>0?dens:null, price_history: JSON.stringify(priceHistory) };
     if (isExisting) {
       const { id, ...updateFields } = clean;
-      let { error } = await supabase.from("ingredients").update(updateFields).eq("id", id);
-      if (error && error.message && error.message.includes("price_history")) {
-        // Column doesn't exist yet — save without it
-        const { price_history: _ph, ...safeFields } = updateFields;
-        const res2 = await supabase.from("ingredients").update(safeFields).eq("id", id);
-        if (res2.error) { alert("Error guardando: "+res2.error.message); return; }
-      } else if (error) { alert("Error guardando: "+error.message); return; }
-      setIngredients(prev => prev.map(i => i.id===u.id ? clean : i));
+      const res = await saveIngredientRow("update", updateFields, id);
+      if (res.error) { alert("Error guardando: "+res.error.message); return; }
+      warnDensityNotSaved(res.dropped, updateFields, lang);
+      const kept = res.dropped.includes("density_g_ml") ? { ...clean, density_g_ml:null } : clean;
+      setIngredients(prev => prev.map(i => i.id===u.id ? kept : i));
     } else {
       const { id, ...insertFields } = clean;
-      let { data, error } = await supabase.from("ingredients").insert(insertFields).select().single();
-      if (error && error.message && error.message.includes("price_history")) {
-        const { price_history: _ph, ...safeFields } = insertFields;
-        const res2 = await supabase.from("ingredients").insert(safeFields).select().single();
-        if (res2.error) { alert("Error guardando: "+res2.error.message); return; }
-        data = res2.data;
-      } else if (error) { alert("Error guardando: "+error.message); return; }
-      setIngredients(prev => [...prev, data]);
+      const res = await saveIngredientRow("insert", insertFields);
+      if (res.error) { alert("Error guardando: "+res.error.message); return; }
+      warnDensityNotSaved(res.dropped, insertFields, lang);
+      setIngredients(prev => [...prev, res.data]);
     }
     setEd(null); setAN(false);
   }
@@ -1567,9 +1646,19 @@ function Ingredients() {
 }
 
 function IngModal({ item, onSave, onClose, isNew, lang }) {
-  const { currency } = useApp();
+  const { currency, unitSystem } = useApp();
   const [f, setF] = useState({...item});
   const sf = (k,v) => setF(x=>({...x,[k]:v}));
+  // "Weight of 1 cup" ↔ density_g_ml (grams per ml)
+  const CUP_ML = UNIT_TO_BASE["cup"], OZ_G = UNIT_TO_BASE["oz"];
+  const [cupU, setCupU] = useState(unitSystem==="metric" ? "g" : "oz");
+  const [cupW, setCupW] = useState(() => {
+    const d = parseFloat(item.density_g_ml);
+    if (!(d > 0)) return "";
+    const grams = d * CUP_ML;
+    return unitSystem==="metric" ? String(+grams.toFixed(1)) : String(+(grams/OZ_G).toFixed(2));
+  });
+  const cupDensity = (() => { const w = parseFloat(cupW); return w > 0 ? (cupU==="g" ? w : w*OZ_G) / CUP_ML : null; })();
   const cpu = f.pack_size && parseFloat(f.pack_size)>0 && f.price
     ? (parseFloat(f.price)/parseFloat(f.pack_size)).toFixed(3) : null;
   // Warn when unit_purchase ≠ unit_use, units can't be auto-converted (different categories or not in table), and pack_size is missing
@@ -1581,7 +1670,7 @@ function IngModal({ item, onSave, onClose, isNew, lang }) {
   const bothCount        = !!COUNT_TO_CT[f.unit_purchase] && !!COUNT_TO_CT[f.unit_use];
   const noAutoConvert    = !bothCount && (!UNIT_TO_BASE[f.unit_purchase] || !UNIT_TO_BASE[f.unit_use] || crossCategory);
   const needsPackSize    = f.unit_purchase && f.unit_use && f.unit_purchase !== f.unit_use
-    && noAutoConvert && !f.pack_size;
+    && noAutoConvert && !f.pack_size && !(crossCategory && cupDensity);
   return (
     <div style={g.modal}>
       <div style={g.mbox} onClick={e=>e.stopPropagation()}>
@@ -1611,6 +1700,18 @@ function IngModal({ item, onSave, onClose, isNew, lang }) {
         <div style={{display:"flex",gap:10}}>
           <div style={{flex:1,display:"flex",flexDirection:"column",gap:5}}><label style={g.lbl}>{t("unitsPerPack",lang)}</label><input style={g.inp} type="text" inputMode="decimal" placeholder={lang==="en"?"e.g: 169 fl oz":"ej: 169 fl oz"} value={f.pack_size||""} onChange={e=>sf("pack_size",e.target.value)}/></div>
         </div>
+        {(purchaseIsWeight || purchaseIsVolume || useIsWeight || useIsVolume) && (
+          <div style={{display:"flex",flexDirection:"column",gap:5}}>
+            <label style={g.lbl} htmlFor="cupWeight">{lang==="en"?"Weight of 1 cup (optional)":"Peso de 1 taza (opcional)"}</label>
+            <div style={{display:"flex",gap:8}}>
+              <input id="cupWeight" style={{...g.inp,flex:1}} type="text" inputMode="decimal" placeholder={cupU==="g"?(lang==="en"?"e.g. flour 120":"ej: harina 120"):(lang==="en"?"e.g. flour 4.25":"ej: harina 4.25")} value={cupW} onChange={e=>setCupW(e.target.value)}/>
+              <select style={{...g.sel,width:80}} value={cupU} onChange={e=>setCupU(e.target.value)} aria-label={lang==="en"?"Weight unit":"Unidad de peso"}><option value="g">g</option><option value="oz">oz</option></select>
+            </div>
+            <div style={{fontSize:11,color:TEXT2,lineHeight:1.4}}>{lang==="en"
+              ? "Only if you use this ingredient both by weight and by volume (e.g. bought in lb, measured in cups). Water: 1 cup = 237 g / 8.3 oz."
+              : "Solo si usas este ingrediente en peso y en volumen (ej. lo compras en lb y lo mides en tazas). Agua: 1 taza = 237 g / 8.3 oz."}</div>
+          </div>
+        )}
         {needsPackSize && <div style={{fontSize:11,color:FC_WARN,background:WARN_BG,border:`1px solid ${WARN_BDR}`,padding:"8px 12px",borderRadius:8,lineHeight:1.5}}>
           <i className="ti ti-alert-triangle" style={{marginRight:6}}/>
           {crossCategory
@@ -1623,7 +1724,7 @@ function IngModal({ item, onSave, onClose, isNew, lang }) {
         </div>}
         {cpu && <div style={{fontSize:11,color:ACCENT,background:"rgba(200,49,43,0.05)",padding:"8px 12px",borderRadius:8}}><i className="ti ti-calculator" style={{marginRight:6}}/>{t("costPerUnit",lang)}: <strong>{currency}{cpu}/{f.unit_use}</strong></div>}
         <div style={{display:"flex",gap:10}}>
-          <button style={{...g.btnP,flex:1,justifyContent:"center"}} onClick={()=>onSave(f)}><i className="ti ti-check"/>{t("save",lang)}</button>
+          <button style={{...g.btnP,flex:1,justifyContent:"center"}} onClick={()=>onSave({...f, density_g_ml: cupDensity})}><i className="ti ti-check"/>{t("save",lang)}</button>
           <button style={g.btnS} onClick={onClose}>{t("cancel",lang)}</button>
         </div>
       </div>
@@ -2519,8 +2620,7 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
             const prepRecipes = allRecipes.filter(pr=>(pr.recipe_type||"plate")==="prep"&&pr.id!==r.id);
             const prepRec = allRecipes.find(pr=>pr.id===ri.prep_id);
             const prepCost = prepRec ? calcRecipe(prepRec,ingredients,allRecipes) : null;
-            const yieldAmt = prepRec ? (parseFloat(prepRec.total_yield)||parseFloat(prepRec.portions)||1) : 1;
-            const yieldUnit = prepRec ? (prepRec.yield_unit||prepRec.portion_unit||"L") : "L";
+            const { amt: yieldAmt, unit: yieldUnit } = prepRec ? prepYield(prepRec) : { amt:1, unit:"L" };
             const costPerYieldUnit = prepCost ? prepCost.total / yieldAmt : 0;
             const lc = costPerYieldUnit * prepQtyInYieldUnit(parseFloat(ri.qty)||0, ri.unit && ri.unit.trim() ? ri.unit : "", yieldUnit);
             return (
@@ -2529,7 +2629,7 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
                   <label style={{...g.lbl,fontSize:9,color:"#378ADD"}}>🔪 {lang==="en"?"Prep recipe":"Prep recipe"}</label>
                   <select style={{...g.sel,width:"100%"}} value={ri.prep_id||""} onChange={e=>upI(idx,"prep_id",parseInt(e.target.value))}>
                     <option value="">{lang==="en"?"— Select prep —":"— Seleccionar prep —"}</option>
-                    {prepRecipes.map(pr=><option key={pr.id} value={pr.id}>{lang==="en"&&pr.name_en?pr.name_en:pr.name} ({parseFloat(pr.total_yield)||pr.portions} {pr.yield_unit||pr.portion_unit})</option>)}
+                    {prepRecipes.map(pr=><option key={pr.id} value={pr.id}>{lang==="en"&&pr.name_en?pr.name_en:pr.name} ({+prepYield(pr).amt.toFixed(2)} {prepYield(pr).unit})</option>)}
                   </select>
                 </div>
                 <div style={{flex:1,display:"flex",flexDirection:"column",gap:4}}><label style={{...g.lbl,fontSize:9}}>{t("quantity",lang)}</label><input style={g.inp} type="text" inputMode="decimal" value={ri.qty} onChange={e=>upI(idx,"qty",e.target.value)}/></div>
@@ -2548,26 +2648,9 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
           let lc = 0;
           let unitMismatchWarn = false;
           if (ing) {
-            const ingUnitUse = ing.unit_use;
-            const recipeUnitBase = UNIT_TO_BASE[recipeUnit] || 0;
-            const ingUnitBase = UNIT_TO_BASE[ingUnitUse] || 0;
-            const cpbu = getCostPerBaseUnit(ing);
-            if (recipeUnitBase > 0 && ingUnitBase > 0 && WEIGHT_UNITS.has(recipeUnit) === WEIGHT_UNITS.has(ingUnitUse)) {
-              const qtyInBase = recipeQtyNum * recipeUnitBase;
-              const qtyInIngUnit = qtyInBase / ingUnitBase;
-              lc = qtyInIngUnit * cpbu;
-            } else {
-              // Cross-category or incompatible: detect mismatch
-              const recipeIsWeight = WEIGHT_UNITS.has(recipeUnit);
-              const recipeIsVolume = VOLUME_UNITS.has(recipeUnit);
-              const ingIsWeight    = WEIGHT_UNITS.has(ingUnitUse);
-              const ingIsVolume    = VOLUME_UNITS.has(ingUnitUse);
-              if ((recipeIsWeight && ingIsVolume) || (recipeIsVolume && ingIsWeight)) {
-                unitMismatchWarn = true;
-              }
-              const converted = convertUnits(recipeQtyNum, recipeUnit, ingUnitUse);
-              lc = converted * cpbu;
-            }
+            const conv = qtyInIngUse(recipeQtyNum, recipeUnit, ing);
+            unitMismatchWarn = !conv.ok;
+            lc = conv.qty * getCostPerBaseUnit(ing);
           }
           return (
             <div key={ri.id||idx} style={{display:"flex",flexDirection:"column",gap:4}}>
@@ -2575,8 +2658,8 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
               <div style={{fontSize:10,color:FC_WARN,background:WARN_BG,border:`1px solid ${WARN_BDR}`,padding:"5px 10px",borderRadius:6,display:"flex",gap:6,alignItems:"center"}}>
                 <i className="ti ti-alert-triangle" style={{flexShrink:0}}/>
                 {lang==="en"
-                  ? `Unit mismatch: recipe uses "${recipeUnit}" (${WEIGHT_UNITS.has(recipeUnit)?"weight":"volume"}) but ingredient is measured in "${ing.unit_use}" (${WEIGHT_UNITS.has(ing.unit_use)?"weight":"volume"}). Cost may be incorrect — edit the ingredient and set its "Package contents" (e.g. 1 ${ing.unit_use} = X ${recipeUnit}).`
-                  : `Unidades incompatibles: la receta usa "${recipeUnit}" (${WEIGHT_UNITS.has(recipeUnit)?"peso":"volumen"}) pero el ingrediente está en "${ing.unit_use}" (${WEIGHT_UNITS.has(ing.unit_use)?"peso":"volumen"}). El costo puede ser incorrecto — edita el ingrediente y configura su "Contenido del empaque" (ej: 1 ${ing.unit_use} = X ${recipeUnit}).`}
+                  ? `Unit mismatch: the recipe uses "${recipeUnit}" (${WEIGHT_UNITS.has(recipeUnit)?"weight":"volume"}) but "${ing.name}" is measured in "${ing.unit_use}" (${WEIGHT_UNITS.has(ing.unit_use)?"weight":"volume"}). Cost is not correct: edit the ingredient and fill in "Weight of 1 cup", or use a ${WEIGHT_UNITS.has(ing.unit_use)?"weight":"volume"} unit here.`
+                  : `Unidades incompatibles: la receta usa "${recipeUnit}" (${WEIGHT_UNITS.has(recipeUnit)?"peso":"volumen"}) pero "${ing.name}" está en "${ing.unit_use}" (${WEIGHT_UNITS.has(ing.unit_use)?"peso":"volumen"}). El costo no es correcto: edita el ingrediente y llena "Peso de 1 taza", o usa aquí una unidad de ${WEIGHT_UNITS.has(ing.unit_use)?"peso":"volumen"}.`}
               </div>
             )}
             <div style={{display:"flex",gap:8,alignItems:"flex-end",background:unitMismatchWarn?WARN_BG:SURF2,border:unitMismatchWarn?`1px solid ${WARN_BDR}`:"none",borderRadius:8,padding:"8px 10px"}}>
@@ -2787,7 +2870,7 @@ function Invoices() {
   const updManual = (id,k,v) => setManualItems(p=>p.map(i=>i.id===id?{...i,[k]:v}:i));
   const rmManual = (id) => setManualItems(p=>p.filter(i=>i.id!==id));
 
-  const PROMPT=`Analiza esta factura de restaurante/supermercado. Extrae TODOS los productos alimenticios.\n\nREGLAS IMPORTANTES:\n- "qty": cantidad de empaques/unidades compradas (ej: 2 cases, 4 bags)\n- "unit": unidad de compra del empaque (case, bag, box, lb, oz, ct, etc)\n- "pack_size": peso o volumen DENTRO de cada empaque en la unidad base (ej: si es "2 cases of 40lb" → pack_size: 40). Si no aplica o no se menciona, pon null.\n- "unit_price": precio por unidad/empaque\n- "total": total de esa línea\n- "category": categoría del ingrediente. USA EXACTAMENTE uno de estos valores: carnes, lacteos, vegetales, panaderia, condimentos, aceites, otros\n  * carnes = carnes, aves, mariscos, proteínas, embutidos\n  * lacteos = queso, leche, crema, mantequilla, yogur, huevos\n  * vegetales = verduras, frutas, hongos, hierbas frescas\n  * panaderia = pan, tortillas, harinas, arroz, pasta, granos\n  * condimentos = salsas, especias, aderezos, vinagres, azúcar, sal\n  * aceites = aceites, mantecas, grasas, líquidos de cocina\n  * otros = cualquier cosa que no encaje en las anteriores\n- Agrupa productos duplicados sumando cantidades (grouped:true)\n- Detecta proveedor y fecha si aparecen\n\nResponde SOLO JSON sin markdown ni texto extra:\n{"supplier":"...","date":"YYYY-MM-DD","items":[{"name":"...","qty":1.0,"unit":"lb","unit_price":0.0,"total":0.0,"grouped":false,"pack_size":null,"category":"otros"}]}\n\nNormaliza unit a uno de estos: lb, oz, kg, g, L, ml, fl oz, gal, cup, tbsp, tsp, ct, box, bag, bunch, can, bottle, block, case`;
+  const PROMPT=`Analiza esta factura de restaurante/supermercado. Extrae TODOS los productos alimenticios.\n\nREGLAS IMPORTANTES:\n- "qty": cantidad de empaques/unidades compradas (ej: 2 cases, 4 bags)\n- "unit": unidad de compra del empaque (case, bag, box, lb, oz, ct, etc)\n- "pack_size": peso o volumen DENTRO de cada empaque en la unidad base (ej: si es "2 cases of 40lb" → pack_size: 40). Si no aplica o no se menciona, pon null.\n- "pack_unit": unidad de pack_size (ej: "2 cases of 40lb" → pack_unit: "lb"). Usa una de las unidades normalizadas de abajo; null si pack_size es null.\n- "unit_price": precio por unidad/empaque\n- "total": total de esa línea\n- "category": categoría del ingrediente. USA EXACTAMENTE uno de estos valores: carnes, lacteos, vegetales, panaderia, condimentos, aceites, otros\n  * carnes = carnes, aves, mariscos, proteínas, embutidos\n  * lacteos = queso, leche, crema, mantequilla, yogur, huevos\n  * vegetales = verduras, frutas, hongos, hierbas frescas\n  * panaderia = pan, tortillas, harinas, arroz, pasta, granos\n  * condimentos = salsas, especias, aderezos, vinagres, azúcar, sal\n  * aceites = aceites, mantecas, grasas, líquidos de cocina\n  * otros = cualquier cosa que no encaje en las anteriores\n- Agrupa productos duplicados sumando cantidades (grouped:true)\n- Detecta proveedor y fecha si aparecen\n\nResponde SOLO JSON sin markdown ni texto extra:\n{"supplier":"...","date":"YYYY-MM-DD","items":[{"name":"...","qty":1.0,"unit":"lb","unit_price":0.0,"total":0.0,"grouped":false,"pack_size":null,"pack_unit":null,"category":"otros"}]}\n\nNormaliza unit a uno de estos: lb, oz, kg, g, L, ml, fl oz, gal, cup, tbsp, tsp, ct, box, bag, bunch, can, bottle, block, case`;
 
   function hFile(f){if(!f)return;setFile(f);setSt("idle");setExt([]);setMsg("");if(f.type.startsWith("image/")){const r=new FileReader();r.onload=e=>setPrev(e.target.result);r.readAsDataURL(f);}else setPrev(null);}
 
@@ -2808,7 +2891,7 @@ function Invoices() {
       if (firstBrace !== -1 && lastBrace !== -1) jsonText = jsonText.substring(firstBrace, lastBrace + 1);
       const parsed=JSON.parse(jsonText);
       setPct(100);setMsg(lang==="en"?"Done!":"¡Listo!");
-      setExt((parsed.items||[]).map((item,i)=>({...item,id:i,supplier:parsed.supplier||"Desconocido",date:parsed.date||new Date().toISOString().split("T")[0],unit_purchase:item.unit||"ct",unit_use:item.unit||"ct",pack_size:item.pack_size||null})));
+      setExt((parsed.items||[]).map((item,i)=>({...item,id:i,supplier:parsed.supplier||"Desconocido",date:parsed.date||new Date().toISOString().split("T")[0],unit_purchase:item.unit||"ct",unit_use:(item.pack_size&&[...UNITS_EN,...UNITS_ES].includes(item.pack_unit))?item.pack_unit:(item.unit||"ct"),pack_size:item.pack_size||null})));
       setSt("review");
     }catch(e){setSt("idle");setMsg(`Error: ${e.message||e}`);}
   }
@@ -2824,15 +2907,24 @@ function Invoices() {
     if (invError) { alert("Error guardando factura: "+invError.message); return; }
     setInvoices(p=>[invData, ...p].sort((a,b)=>new Date(b.date)-new Date(a.date)));
     const updatedIngredients=[...ingredients];
+    const skipped=[];
     for (const item of itemsToConfirm) {
       const ex=updatedIngredients.find(i=>i.name.toLowerCase()===item.name.toLowerCase());
-      const qtyReceived=parseFloat(item.qty)||0;
-      const packSize=parseFloat(item.pack_size)||0;
-      const unitsReceived=packSize>0?qtyReceived*packSize:qtyReceived;
       if (ex) {
-        const updateFields = { prev_price:ex.price, price:parseFloat(item.unit_price)||ex.price, pack_size:item.pack_size?parseFloat(item.pack_size):ex.pack_size };
-        const { error } = await supabase.from("ingredients").update(updateFields).eq("id", ex.id);
-        if (!error) { const idx=updatedIngredients.findIndex(i=>i.id===ex.id); updatedIngredients[idx]={...ex,...updateFields}; }
+        const plan = invoiceUpdatePlan(item, ex);
+        if (!plan.ok) { skipped.push(ex.name); continue; }
+        let hist = [];
+        try { hist = JSON.parse(ex.price_history || "[]"); } catch(e) { hist = []; }
+        if (!Array.isArray(hist)) hist = [];
+        const oldP = parseFloat(ex.price) || 0;
+        if (oldP > 0 && Math.abs(oldP - plan.price) > 1e-9) hist = [...hist, { date: new Date().toISOString().slice(0,10), price: oldP }].slice(-12);
+        const updateFields = { prev_price:ex.price, price:plan.price, ...(plan.pack_size != null ? { pack_size:plan.pack_size } : {}), price_history: JSON.stringify(hist) };
+        const res = await saveIngredientRow("update", updateFields, ex.id);
+        if (!res.error) {
+          const kept = res.dropped.includes("price_history") ? (({ price_history, ...rest }) => rest)(updateFields) : updateFields;
+          const idx = updatedIngredients.findIndex(i=>i.id===ex.id);
+          updatedIngredients[idx] = { ...ex, ...kept };
+        }
       } else {
         const insertFields = { name:item.name, category:item.category||"otros", supplier:item.supplier||supplier, unit_purchase:item.unit_purchase, unit_use:item.unit_use, price:parseFloat(item.unit_price)||0, prev_price:parseFloat(item.unit_price)||0, pack_size:item.pack_size?parseFloat(item.pack_size):null, restaurant_id: rid };
         const { data, error } = await supabase.from("ingredients").insert(insertFields).select().single();
@@ -2840,6 +2932,9 @@ function Invoices() {
       }
     }
     setIngredients(updatedIngredients);
+    if (skipped.length) alert(lang==="en"
+      ? `Invoice saved. These ingredients were NOT updated because the invoice unit can't be converted to the unit you use for them: ${skipped.join(", ")}. Update their price in Ingredients.`
+      : `Factura guardada. Estos ingredientes NO se actualizaron porque la unidad de la factura no se puede convertir a la que usas para ellos: ${skipped.join(", ")}. Actualiza su precio en Ingredientes.`);
     setSt("saved"); setFile(null); setPrev(null); setExt([]);
     setManualItems([{...blankItem, id:Date.now()}]); setManualSupplier(""); setManualDate(new Date().toISOString().split("T")[0]);
   }
@@ -2939,7 +3034,7 @@ function Invoices() {
                   const costPerBase=packSize>0?(unitPrice/packSize).toFixed(3):null;
                   return (
                     <tr key={item.id}>
-                      <td style={g.td}><input style={{...g.inp,width:130}} value={item.name} onChange={e=>upd(item.id,"name",e.target.value)}/>{item.grouped&&<span style={{fontSize:9,background:"rgba(200,49,43,0.08)",color:ACCENT,padding:"1px 5px",borderRadius:99,marginLeft:5,fontWeight:700}}>{t("grouped",lang)}</span>}</td>
+                      <td style={g.td}><input style={{...g.inp,width:130}} value={item.name} onChange={e=>upd(item.id,"name",e.target.value)}/>{item.grouped&&<span style={{fontSize:9,background:"rgba(200,49,43,0.08)",color:ACCENT,padding:"1px 5px",borderRadius:99,marginLeft:5,fontWeight:700}}>{t("grouped",lang)}</span>}<InvoiceMatchNote item={item} ingredients={ingredients} lang={lang} currency={currency}/></td>
                       <td style={g.td}><select style={{...g.sel,width:100}} value={item.category||"otros"} onChange={e=>upd(item.id,"category",e.target.value)}>{CAT_ING.map(c=><option key={c.id} value={c.id}>{lang==="en"?c.label_en:c.label}</option>)}</select></td>
                       <td style={g.td}><input style={{...g.inp,width:55}} type="text" inputMode="decimal" value={item.qty} onChange={e=>upd(item.id,"qty",e.target.value)}/></td>
                       <td style={g.td}><select style={{...g.sel,width:78}} value={item.unit_purchase} onChange={e=>upd(item.id,"unit_purchase",e.target.value)}>{getUnits(lang).map(u=><option key={u}>{u}</option>)}</select></td>
@@ -2996,7 +3091,7 @@ function Invoices() {
                   const total=(parseFloat(item.qty)||0)*(parseFloat(item.unit_price)||0);
                   return (
                     <tr key={item.id}>
-                      <td style={g.td}><input style={{...g.inp,width:130}} placeholder={lang==="en"?"Item name":"Nombre"} value={item.name} onChange={e=>updManual(item.id,"name",e.target.value)}/></td>
+                      <td style={g.td}><input style={{...g.inp,width:130}} placeholder={lang==="en"?"Item name":"Nombre"} value={item.name} onChange={e=>updManual(item.id,"name",e.target.value)}/><InvoiceMatchNote item={item} ingredients={ingredients} lang={lang} currency={currency}/></td>
                       <td style={g.td}><select style={{...g.sel,width:100}} value={item.category} onChange={e=>updManual(item.id,"category",e.target.value)}>{CAT_ING.map(c=><option key={c.id} value={c.id}>{lang==="en"?c.label_en:c.label}</option>)}</select></td>
                       <td style={g.td}><input style={{...g.inp,width:55}} type="text" inputMode="decimal" placeholder="0" value={item.qty} onChange={e=>updManual(item.id,"qty",e.target.value)}/></td>
                       <td style={g.td}><select style={{...g.sel,width:78}} value={item.unit_purchase} onChange={e=>updManual(item.id,"unit_purchase",e.target.value)}>{getUnits(lang).map(u=><option key={u}>{u}</option>)}</select></td>
@@ -3357,14 +3452,11 @@ function WasteLog() {
       if (!ing) return 0;
       // Convert qty from the logged unit → ing.unit_use, then apply cost per unit_use
       const loggedUnit = unit || ing.unit_use;
-      const qtyInIngUnit = (loggedUnit && loggedUnit !== ing.unit_use)
-        ? convertUnits(q, loggedUnit, ing.unit_use)
-        : q;
-      return qtyInIngUnit * getCostPerBaseUnit(ing);
+      return qtyInIngUse(q, loggedUnit, ing).qty * getCostPerBaseUnit(ing);
     } else {
       const rec = recipes.find(r => r.id === parseInt(itemId));
       if (!rec) return 0;
-      const c = calcRecipe(rec, ingredients);
+      const c = calcRecipe(rec, ingredients, recipes);
       return q * c.cpp;
     }
   }
@@ -4679,6 +4771,35 @@ function UserModal({user:init,isNew,onSave,onClose,MODS,lang}) {
           <button style={g.btnS} onClick={onClose}>{t("cancel",lang)}</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Under each invoice line: is it a new ingredient, how will the price change, or why it won't update.
+function InvoiceMatchNote({ item, ingredients, lang, currency }) {
+  const name = (item.name || "").trim().toLowerCase();
+  if (!name) return null;
+  const ex = ingredients.find(i => i.name.toLowerCase() === name);
+  const st = { fontSize:10, marginTop:3, lineHeight:1.35, maxWidth:240, whiteSpace:"normal" };
+  if (!ex) return <div style={{ ...st, color:TEXT2 }}>{lang==="en" ? "New ingredient" : "Ingrediente nuevo"}</div>;
+  const plan = invoiceUpdatePlan(item, ex);
+  if (!plan.ok) return (
+    <div style={{ ...st, color:FC_ERR }}>
+      <i className="ti ti-alert-triangle" style={{ marginRight:3 }}/>
+      {plan.reason === "noprice"
+        ? (lang==="en" ? "No price: won't update the ingredient." : "Sin precio: no se actualizará el ingrediente.")
+        : (lang==="en"
+            ? `Won't update "${ex.name}": this unit can't be converted to ${ex.unit_use}. Add the package contents and their unit.`
+            : `No se actualizará "${ex.name}": esta unidad no se convierte a ${ex.unit_use}. Agrega el contenido del empaque y su unidad.`)}
+    </div>
+  );
+  const before = getCostPerBaseUnit(ex), after = plan.costPerUse;
+  const big = before > 0 && (after / before > 3 || after / before < 1/3);
+  return (
+    <div style={{ ...st, color: big ? FC_WARN : TEXT2 }}>
+      {big && <i className="ti ti-alert-triangle" style={{ marginRight:3 }}/>}
+      {lang==="en" ? "Updates" : "Actualiza"} ({ex.unit_use}): {currency}{before.toFixed(3)} → {currency}{after.toFixed(3)}
+      {big ? (lang==="en" ? " — big change, check the units" : " — cambio grande, revisa las unidades") : ""}
     </div>
   );
 }

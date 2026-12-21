@@ -49,7 +49,8 @@ Confirm the real, current schema in Supabase before relying on this; `_workspace
 - `app_settings` (one row per restaurant) holds `lang`, `currency`, `unit_system`, `main_supplier`, `inventory_date`, shopping-submitted flags.
 - Recipes: `recipe_type` is `"plate"` (menu dish, default) or `"prep"` (sub-recipe). `recipes.ingredients` is jsonb. Items are either an ingredient (`ing_id`) or a sub-recipe (`type: "prep"` with `prep_id`). Other fields: `portions`, `portion_size`, `portion_unit`, `total_yield`, `yield_unit`, `waste_pct`, `selling_price`, `target_margin`, `steps`, `allergens`.
 - Ingredients: `price`, `prev_price`, `price_history` (JSON string), `pack_size`, `unit_purchase`, `unit_use`, `supplier`, `category`.
-- Cost logic lives in `getCostPerGram`, `getCostPerBaseUnit`, `convertUnits`, `calcRecipe`. Average cost per portion must count only menu dishes, never sub-recipes.
+- Cost logic lives in `convertUnits`, `strictConvert` / `qtyInIngUse` (units → the ingredient's `unit_use`), `getCostPerBaseUnit` (cost of one `unit_use`), `prepYield` (sub-recipe batch yield), `calcRecipe`, and `invoiceUpdatePlan` (how a scanned invoice updates an existing ingredient in that ingredient's own units). Recipe editor, Waste Log and invoices all go through these; do not duplicate the math. Average cost per portion must count only menu dishes, never sub-recipes.
+- Unit rules: `pack_size` is the package contents expressed in `unit_use`. Weight ↔ volume converts only with `ingredients.density_g_ml` (optional column, `_workspace/sql/03-add-ingredient-density.sql`; saves retry without it via `saveIngredientRow` if the column is missing). Waste % is yield loss: total = raw ÷ (1 − waste%), capped at 95%.
 - Roles: `admin`, `chef`, `employee`, with per-module `permissions` jsonb (`view` / `edit` / null).
 - Plan flag in app state: `trial | starter | pro`.
 
