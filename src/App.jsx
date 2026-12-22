@@ -962,18 +962,18 @@ function Login() {
         // First sign-in since the security update: the database checks the old password,
         // then the Supabase account is created with that same password.
         const claim = await supabase.rpc("legacy_claim", { p_email: em, p_password: pwd });
-        if (claim.error) return fail(connErr);
+        if (claim.error) return fail(connErr + " (" + (claim.error.message || claim.error.code) + ")");
         if (claim.data !== true) return fail(badPwd);
         const su = await supabase.auth.signUp({ email: em, password: pwd });
         if (su.error) return fail(/at least|weak|short/i.test(su.error.message||"") ? (es ? "Tu contraseña es muy corta para el nuevo sistema (mínimo 6 caracteres). Pídele al administrador que te ponga una nueva." : "Your password is too short for the new system (6 characters minimum). Ask your administrator to set a new one.") : su.error.message);
         if (!su.data.session) return fail(es ? "Falta un ajuste en Supabase: apaga \"Confirm email\" en Authentication." : "Supabase setting needed: turn off \"Confirm email\" in Authentication.");
         error = null;
       }
-      if (error) return fail(connErr);
+      if (error) return fail(connErr + " (" + (error.message || error.code) + ")");
       const profile = await loadProfile();
       if (!profile) { await supabase.auth.signOut(); return fail(es ? "Tu cuenta no está enlazada a un restaurante. Habla con el administrador." : "Your account is not linked to a restaurant. Contact your administrator."); }
       setUser(profile);
-    } catch (e) { fail(connErr); }
+    } catch (e) { fail(connErr + " (" + (e.message || String(e)) + ")"); }
   }
 
   return (
