@@ -4697,6 +4697,253 @@ async function readSalesFile(file) {
   return parseCSV(await file.text());
 }
 
+// ─── MENU ENGINEERING (inside Sales) ─────────────────────────────────────────
+// Classic Kasavana–Smith matrix. A dish is "popular" when its share of dishes sold is at least
+// 70% of an even share (0.7 ÷ number of dishes), and "high margin" when its contribution margin
+// (average selling price from the POS − recipe cost per portion) is at least the menu's
+// weighted average margin.
+const normPos = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+const ME_CLASSES = {
+  star:  { icon: "ti-star",        color: FC_OK,     bg: "rgba(15,123,15,0.10)",
+           es: "Estrella",           en: "Star",
+           tipEs: "Se venden mucho y dejan buen margen. Cuida la calidad y el precio, y tenlos bien a la vista.",
+           tipEn: "Sell well and earn well. Protect quality and price, and keep them easy to find." },
+  horse: { icon: "ti-horse",       color: FC_WARN,   bg: "rgba(157,93,0,0.10)",
+           es: "Caballo de batalla", en: "Plowhorse",
+           tipEs: "Se venden mucho pero dejan poco. Sube un poco el precio o baja el costo de la porción.",
+           tipEn: "Sell well but earn little. Raise the price a little or lower the portion cost." },
+  puzzle:{ icon: "ti-puzzle",      color: "#0062CC", bg: "rgba(0,98,204,0.10)",
+           es: "Enigma",             en: "Puzzle",
+           tipEs: "Dejan buen margen pero se venden poco. Promociónalos, mejora el nombre o la foto, o muévelos en el menú.",
+           tipEn: "Earn well but sell little. Promote them, improve the name or photo, or move them on the menu." },
+  dog:   { icon: "ti-thumb-down",  color: FC_ERR,    bg: "rgba(196,43,28,0.10)",
+           es: "Perro",              en: "Dog",
+           tipEs: "Se venden poco y dejan poco. Piensa en quitarlos o rehacerlos.",
+           tipEn: "Sell little and earn little. Consider removing or reworking them." },
+};
+
+function MenuEngineering({ report, money, isMobile }) {
+  const { lang, currentUser, recipes, ingredients } = useApp();
+  const en = lang === "en";
+  const rid = currentUser?.restaurant_id;
+  const canEdit = currentUser?.role === "admin" || currentUser?.permissions?.sales === "edit";
+  const [maps, setMaps] = useState({});          // normalized POS name -> {recipe_id, ignored}
+  const [mapMissing, setMapMissing] = useState(false);
+  const [showLinks, setShowLinks] = useState(false);
+
+  useEffect(() => {
+    supabase.from("sales_item_map").select("pos_name,recipe_id,ignored").eq("restaurant_id", rid).then(({ data, error }) => {
+      if (error) { setMapMissing(true); return; }
+      const m = {};
+      (data || []).forEach(r => { m[r.pos_name] = { recipe_id: r.recipe_id, ignored: r.ignored }; });
+      setMaps(m);
+    });
+  }, [rid]);
+
+  const dishes = recipes.filter(r => r.recipe_type !== "prep" && !r.is_subrecipe);
+  const byNorm = {};
+  dishes.forEach(r => { const k = normPos(r.name); if (k && !byNorm[k]) byNorm[k] = r; });
+
+  // Which recipe each POS line is: saved link first, then an exact name match.
+  const items = (Array.isArray(report.items) ? report.items : []).filter(it => (parseFloat(it.qty) || 0) > 0);
+  const resolve = (name) => {
+    const k = normPos(name);
+    const m = maps[k];
+    if (m) {
+      if (m.ignored) return { status: "ignored" };
+      const r = dishes.find(d => String(d.id) === String(m.recipe_id));
+      if (r) return { status: "linked", recipe: r };
+    }
+    if (byNorm[k]) return { status: "auto", recipe: byNorm[k] };
+    return { status: "none" };
+  };
+  const lines = items.map(it => ({ ...it, ...resolve(it.name) }));
+  const unlinked = lines.filter(l => l.status === "none");
+
+  // Group POS lines by recipe (two POS names can be the same dish).
+  const agg = {};
+  lines.filter(l => l.recipe).forEach(l => {
+    const a = agg[l.recipe.id] || (agg[l.recipe.id] = { recipe: l.recipe, qty: 0, net: 0, names: [] });
+    a.qty += parseFloat(l.qty) || 0;
+    a.net += parseFloat(l.net) || 0;
+    a.names.push(l.name);
+  });
+  const rowsAll = Object.values(agg).map(a => {
+    const cost = calcRecipe(a.recipe, ingredients, recipes).cpp;
+    const price = a.qty > 0 ? a.net / a.qty : 0;
+    return { ...a, cost, price, cm: price - cost, noCost: !(cost > 0) };
+  });
+  const rows = rowsAll.filter(r => !r.noCost && r.price > 0);
+  const noCost = rowsAll.filter(r => r.noCost || !(r.price > 0));
+  const totalQty = rows.reduce((s, r) => s + r.qty, 0);
+  const avgCm = totalQty > 0 ? rows.reduce((s, r) => s + r.cm * r.qty, 0) / totalQty : 0;
+  const popLine = rows.length ? 0.7 / rows.length : 0;
+  rows.forEach(r => {
+    r.mix = totalQty > 0 ? r.qty / totalQty : 0;
+    const pop = r.mix >= popLine, high = r.cm >= avgCm;
+    r.cls = pop && high ? "star" : pop ? "horse" : high ? "puzzle" : "dog";
+  });
+  rows.sort((a, b) => b.cm * b.qty - a.cm * a.qty);
+
+  async function setLink(name, value) {
+    const k = normPos(name);
+    const rec = value === "ignore" ? { recipe_id: null, ignored: true } : value ? { recipe_id: value, ignored: false } : null;
+    setMaps(p => { const n = { ...p }; if (rec) n[k] = rec; else delete n[k]; return n; });
+    if (mapMissing) return;
+    const res = rec
+      ? await supabase.from("sales_item_map").upsert({ restaurant_id: rid, pos_name: k, ...rec, updated_at: new Date().toISOString() }, { onConflict: "restaurant_id,pos_name" })
+      : await supabase.from("sales_item_map").delete().eq("restaurant_id", rid).eq("pos_name", k);
+    if (res.error) setMapMissing(true);
+  }
+
+  const secHead = { fontSize: 13, color: TEXT2, textTransform: "uppercase", letterSpacing: 0.3, margin: "0 0 6px 16px" };
+  const group = { background: SURF, borderRadius: 12, overflow: "hidden", border: `1px solid ${BDR}` };
+  const sep = (left) => <span aria-hidden="true" style={{ position: "absolute", left, right: 0, top: 0, height: 1, background: BDR }}/>;
+  const row = { position: "relative", display: "flex", alignItems: "center", gap: 12, minHeight: 48, padding: "10px 16px" };
+  const pct = (x) => `${(x * 100).toFixed(1)}%`;
+  const badge = (cls) => {
+    const c = ME_CLASSES[cls];
+    return <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600, color: c.color, background: c.bg, borderRadius: 99, padding: "3px 9px", whiteSpace: "nowrap" }}>
+      <i className={`ti ${c.icon}`} aria-hidden="true" style={{ fontSize: 13 }}/>{en ? c.en : c.es}</span>;
+  };
+  const linkedCount = lines.length - unlinked.length;
+
+  return (
+    <div>
+      <h2 style={secHead}>{en ? "Menu engineering" : "Ingeniería de menú"}</h2>
+
+      {mapMissing && (
+        <div style={{ ...group, padding: "12px 16px", marginBottom: 10, fontSize: 13, color: TEXT, lineHeight: 1.5, display: "flex", gap: 10 }}>
+          <i className="ti ti-database-exclamation" aria-hidden="true" style={{ fontSize: 18, color: FC_WARN }}/>
+          <span>{en ? "Links you choose are not saved yet: run 09-enlaces-ventas-recetas.sql once in Supabase. Dishes with the same name as a recipe are linked anyway."
+                    : "Los enlaces que elijas todavía no se guardan: corre una vez 09-enlaces-ventas-recetas.sql en Supabase. Los platos que se llaman igual que una receta se enlazan de todos modos."}</span>
+        </div>
+      )}
+
+      {/* Link status */}
+      <div style={{ ...group, marginBottom: 14 }}>
+        <div style={{ ...row, flexWrap: "wrap" }}>
+          <i className={`ti ${unlinked.length ? "ti-link-off" : "ti-link"}`} aria-hidden="true" style={{ fontSize: 18, color: unlinked.length ? FC_WARN : FC_OK }}/>
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <div style={{ fontSize: 14, color: TEXT, fontWeight: 500 }}>
+              {en ? `${linkedCount} of ${lines.length} sold items linked to a recipe` : `${linkedCount} de ${lines.length} artículos vendidos enlazados a una receta`}
+            </div>
+            <div style={{ fontSize: 12, color: TEXT2, marginTop: 2 }}>
+              {unlinked.length
+                ? (en ? `${unlinked.length} not linked yet; they are left out of the analysis.` : `${unlinked.length} sin enlazar; no cuentan en el análisis.`)
+                : (en ? "Every sold item is linked or marked as not a dish." : "Todos los artículos están enlazados o marcados como no-plato.")}
+            </div>
+          </div>
+          {canEdit && <button style={g.btnS} onClick={() => setShowLinks(v => !v)} aria-expanded={showLinks}>
+            <i className={`ti ${showLinks ? "ti-chevron-up" : "ti-link"}`} aria-hidden="true"/>{showLinks ? (en ? "Close" : "Cerrar") : (en ? "Link items" : "Enlazar")}
+          </button>}
+        </div>
+        {showLinks && lines.slice().sort((a, b) => (a.status === "none" ? 0 : 1) - (b.status === "none" ? 0 : 1) || a.name.localeCompare(b.name)).map(l => {
+          const k = normPos(l.name);
+          const saved = maps[k];
+          const value = saved ? (saved.ignored ? "ignore" : String(saved.recipe_id)) : (l.status === "auto" ? String(l.recipe.id) : "");
+          return (
+            <div key={l.name} style={{ ...row, flexWrap: isMobile ? "wrap" : "nowrap", gap: isMobile ? 6 : 12 }}>{sep(16)}
+              <div style={{ flex: 1, minWidth: 140 }}>
+                <div style={{ fontSize: 14, color: TEXT }}>{l.name}</div>
+                <div style={{ fontSize: 12, color: l.status === "none" ? FC_WARN : TEXT2 }}>
+                  {l.status === "none" ? (en ? "Not linked" : "Sin enlazar") : l.status === "auto" ? (en ? "Same name as the recipe" : "Mismo nombre que la receta") : l.status === "ignored" ? (en ? "Not a menu dish" : "No es un plato") : (en ? "Linked" : "Enlazado")}
+                  {` · ${parseFloat(l.qty) || 0} ${en ? "sold" : "vendidos"}`}
+                </div>
+              </div>
+              <select aria-label={(en ? "Recipe for " : "Receta para ") + l.name} style={{ ...g.sel, width: isMobile ? "100%" : 240 }}
+                value={value} onChange={e => setLink(l.name, e.target.value)}>
+                <option value="">{en ? "— Choose recipe —" : "— Elegir receta —"}</option>
+                {dishes.slice().sort((a, b) => a.name.localeCompare(b.name)).map(d => <option key={d.id} value={String(d.id)}>{d.name}</option>)}
+                <option value="ignore">{en ? "Not a menu dish (leave out)" : "No es un plato del menú (no contar)"}</option>
+              </select>
+            </div>
+          );
+        })}
+      </div>
+
+      {rows.length === 0 ? (
+        <div style={{ ...group, padding: 16, fontSize: 13, color: TEXT2, lineHeight: 1.5 }}>
+          {en ? "Link the sold items to your recipes to see which dishes earn the most." : "Enlaza los artículos vendidos con tus recetas para ver qué platos te dejan más."}
+        </div>
+      ) : (<>
+        {/* The four groups */}
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 10, marginBottom: 14 }}>
+          {["star", "horse", "puzzle", "dog"].map(cls => {
+            const c = ME_CLASSES[cls];
+            const list = rows.filter(r => r.cls === cls);
+            return (
+              <div key={cls} style={{ ...group, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ width: 30, height: 30, borderRadius: 8, background: c.bg, color: c.color, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    <i className={`ti ${c.icon}`} aria-hidden="true" style={{ fontSize: 17 }}/>
+                  </span>
+                  <span style={{ fontSize: 15, fontWeight: 600, color: TEXT, flex: 1 }}>{en ? c.en : c.es}</span>
+                  <span style={{ fontSize: 20, fontWeight: 700, color: c.color }}>{list.length}</span>
+                </div>
+                <div style={{ fontSize: 12, color: TEXT2, lineHeight: 1.45 }}>{en ? c.tipEn : c.tipEs}</div>
+                {list.length > 0 && <div style={{ fontSize: 13, color: TEXT, lineHeight: 1.45 }}>{list.map(r => r.recipe.name).join(", ")}</div>}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Per dish */}
+        <div style={group}>
+          {!isMobile && (
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) 0.7fr 0.9fr 0.8fr 0.8fr 0.7fr minmax(160px,1.3fr)", gap: 8, padding: "10px 16px", fontSize: 12, color: TEXT2, background: "#F7F7FA", borderBottom: `1px solid ${BDR}` }}>
+              <span>{en ? "Dish" : "Plato"}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Sold" : "Vendidos"}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Avg. price" : "Precio prom."}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Cost" : "Costo"}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Margin" : "Margen"}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Mix" : "Mezcla"}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Group" : "Grupo"}</span>
+            </div>
+          )}
+          {rows.map((r, i) => isMobile ? (
+            <div key={r.recipe.id} style={{ position: "relative", padding: "12px 16px", display: "flex", flexDirection: "column", gap: 6 }}>{i > 0 && sep(16)}
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ flex: 1, fontSize: 15, fontWeight: 600, color: TEXT, minWidth: 0 }}>{r.recipe.name}</span>{badge(r.cls)}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", fontSize: 13, color: TEXT2 }}>
+                <span>{en ? "Sold" : "Vendidos"} <b style={{ color: TEXT }}>{r.qty}</b></span>
+                <span>{en ? "Price" : "Precio"} <b style={{ color: TEXT }}>{money(r.price)}</b></span>
+                <span>{en ? "Cost" : "Costo"} <b style={{ color: TEXT }}>{money(r.cost)}</b></span>
+                <span>{en ? "Margin" : "Margen"} <b style={{ color: TEXT }}>{money(r.cm)}</b></span>
+                <span>{en ? "Mix" : "Mezcla"} <b style={{ color: TEXT }}>{pct(r.mix)}</b></span>
+              </div>
+            </div>
+          ) : (
+            <div key={r.recipe.id} style={{ position: "relative", display: "grid", gridTemplateColumns: "minmax(0,2fr) 0.7fr 0.9fr 0.8fr 0.8fr 0.7fr minmax(160px,1.3fr)", gap: 8, alignItems: "center", padding: "10px 16px", fontSize: 14, color: TEXT }}>{i > 0 && sep(16)}
+              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.names.join(", ")}>{r.recipe.name}</span>
+              <span style={{ textAlign: "right" }}>{r.qty}</span>
+              <span style={{ textAlign: "right" }}>{money(r.price)}</span>
+              <span style={{ textAlign: "right", color: TEXT2 }}>{money(r.cost)}</span>
+              <span style={{ textAlign: "right", fontWeight: 600 }}>{money(r.cm)}</span>
+              <span style={{ textAlign: "right", color: TEXT2 }}>{pct(r.mix)}</span>
+              <span style={{ textAlign: "right" }}>{badge(r.cls)}</span>
+            </div>
+          ))}
+        </div>
+        <p style={{ fontSize: 12, color: TEXT2, lineHeight: 1.5, margin: "8px 16px 0" }}>
+          {en
+            ? `Price is the average you actually charged (net sales ÷ units sold). Margin = price − recipe cost per portion. Popular = at least ${pct(popLine)} of dishes sold (70% of an even share). High margin = at least ${money(avgCm)}, the menu's average margin.`
+            : `El precio es el promedio que cobraste de verdad (ventas netas ÷ unidades). Margen = precio − costo de la receta por porción. Popular = al menos ${pct(popLine)} de los platos vendidos (70% de una parte igual). Margen alto = al menos ${money(avgCm)}, el margen promedio del menú.`}
+        </p>
+        {noCost.length > 0 && (
+          <div style={{ fontSize: 12, color: FC_WARN, margin: "8px 16px 0", display: "flex", gap: 6, alignItems: "flex-start", lineHeight: 1.5 }}>
+            <i className="ti ti-alert-triangle" aria-hidden="true" style={{ marginTop: 2 }}/>
+            <span>{en ? `Left out because the recipe has no cost yet: ${noCost.map(r => r.recipe.name).join(", ")}.` : `No cuentan porque la receta todavía no tiene costo: ${noCost.map(r => r.recipe.name).join(", ")}.`}</span>
+          </div>
+        )}
+      </>)}
+    </div>
+  );
+}
+
 function Sales() {
   const { lang, currency, currentUser, invoices } = useApp();
   const isMobile = useIsMobile();
@@ -5048,6 +5295,9 @@ function Sales() {
           )}
         </div>
       )}
+
+      {/* ── Menu engineering ── */}
+      {sel && Array.isArray(sel.items) && sel.items.length > 0 && <MenuEngineering key={sel.id} report={sel} money={money} isMobile={isMobile}/>}
 
       {/* ── Saved periods ── */}
       {!missingTable && (
