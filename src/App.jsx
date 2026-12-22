@@ -8,6 +8,17 @@ const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL || "https://zzquivyrvttd
 const SUPABASE_KEY = process.env.REACT_APP_SUPABASE_KEY || "sb_publishable_wRUWzTFYMBVskBHmNP3MBw_-3po6dXb";
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
+// Sign-in goes through Supabase Auth. The user row is read without the password column.
+const USER_COLS = "id,name,email,role,avatar,permissions,restaurant_id,auth_id";
+async function loadProfile() {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return null;
+  const { data, error } = await supabase.from("app_users").select(USER_COLS).eq("auth_id", session.user.id).maybeSingle();
+  if (error) throw error;
+  return data || null;
+}
+const isBadLogin = (e) => !!e && (e.code === "invalid_credentials" || /invalid login credentials/i.test(e.message || ""));
+
 const LOGO_URL = "https://i.ibb.co/848yS9KQ/CC-removebg-preview.png";
 const ICON_URL = "https://i.ibb.co/4RDLtvDb/Small-CC.png";
 const ACCENT  = "#C8312B";
@@ -543,28 +554,25 @@ function Register({ onBack }) {
     if (pwd !== pwd2) { setErr(es?"Las contraseñas no coinciden.":"Passwords don't match."); return; }
     setLoad(true);
     try {
-      // 1. Check email not already in use
-      const { data: existing } = await supabase.from("app_users").select("id").eq("email", email).maybeSingle();
-      if (existing) { setErr(es?"Ya existe una cuenta con este correo.":"An account with this email already exists."); setLoad(false); return; }
+      const em = email.trim().toLowerCase();
+      // 1. Email not already used by a ChefCost user
+      const inUse = await supabase.rpc("email_in_use", { p_email: em });
+      if (inUse.error) { setErr((es?"Error al conectar: ":"Connection error: ")+inUse.error.message); setLoad(false); return; }
+      if (inUse.data) { setErr(es?"Ya existe una cuenta con este correo.":"An account with this email already exists."); setLoad(false); return; }
 
-      // 2. Create restaurant
-      const slug = restName.trim().toLowerCase().replace(/\s+/g,"-").replace(/[^a-z0-9-]/g,"");
-      const { data: rest, error: restErr } = await supabase.from("restaurants").insert({ name: restName.trim(), slug, plan:"trial" }).select().single();
-      if (restErr) { setErr((es?"Error creando el restaurante: ":"Error creating restaurant: ")+restErr.message); setLoad(false); return; }
+      // 2. Supabase Auth account (if an earlier attempt stopped halfway, sign in to it instead)
+      let su = await supabase.auth.signUp({ email: em, password: pwd });
+      if (su.error && /already registered|already exists/i.test(su.error.message||"")) su = await supabase.auth.signInWithPassword({ email: em, password: pwd });
+      if (su.error) { setErr(isBadLogin(su.error) ? (es?"Ya existe una cuenta con este correo.":"An account with this email already exists.") : su.error.message); setLoad(false); return; }
+      if (!su.data.session) { setErr(es?"Falta un ajuste en Supabase: apaga \"Confirm email\" en Authentication.":"Supabase setting needed: turn off \"Confirm email\" in Authentication."); setLoad(false); return; }
 
-      // 3. Create admin user
-      const { error: userErr } = await supabase.from("app_users").insert({
-        name: name.trim(), email: email.trim().toLowerCase(), password: pwd,
-        role: "admin", restaurant_id: rest.id,
-        permissions: { dashboard:"edit", ingredients:"edit", recipes:"edit", invoices:"edit", inventory:"edit", wastelog:"edit", shopping:"edit" },
+      // 3. Restaurant, admin user and settings, created together in the database
+      const reg = await supabase.rpc("register_restaurant", {
+        p_rest_name: restName.trim(), p_user_name: name.trim(), p_lang: lang,
+        p_currency: selectedCountry.currency, p_unit_system: selectedCountry.unitSystem,
       });
-      if (userErr) { setErr((es?"Error creando el usuario: ":"Error creating user: ")+userErr.message); setLoad(false); return; }
-
-      // 4. Create default app_settings row for this restaurant
-      await supabase.from("app_settings").insert({
-        restaurant_id: rest.id, lang, main_supplier:"", shopping_submitted:false,
-        currency: selectedCountry.currency, unit_system: selectedCountry.unitSystem,
-      });
+      await supabase.auth.signOut();
+      if (reg.error) { setErr((es?"Error creando la cuenta: ":"Error creating the account: ")+reg.error.message); setLoad(false); return; }
 
       setStep(3);
     } catch(e) { setErr(e.message||String(e)); }
@@ -942,24 +950,30 @@ function Login() {
   if (showReg) return <Register onBack={()=>setShowReg(false)}/>;
 
   async function login() {
-    setLoad(true);
-    const { data, error } = await supabase
-      .from("app_users")
-      .select("*")
-      .eq("email", email)
-      .eq("password", pwd)
-      .maybeSingle();
-    if (error) {
-      setErr(lang === "es" ? "Error al conectar. Intenta de nuevo." : "Connection error. Try again.");
-      setLoad(false);
-      return;
-    }
-    if (data) {
-      setUser(data);
-    } else {
-      setErr(lang === "es" ? "Correo o contraseña incorrectos" : "Incorrect email or password");
-      setLoad(false);
-    }
+    const es = lang === "es";
+    const em = email.trim().toLowerCase();
+    const fail = (msg) => { setErr(msg); setLoad(false); };
+    const connErr = es ? "Error al conectar. Intenta de nuevo." : "Connection error. Try again.";
+    const badPwd  = es ? "Correo o contraseña incorrectos" : "Incorrect email or password";
+    setErr(""); setLoad(true);
+    try {
+      let { error } = await supabase.auth.signInWithPassword({ email: em, password: pwd });
+      if (isBadLogin(error)) {
+        // First sign-in since the security update: the database checks the old password,
+        // then the Supabase account is created with that same password.
+        const claim = await supabase.rpc("legacy_claim", { p_email: em, p_password: pwd });
+        if (claim.error) return fail(connErr);
+        if (claim.data !== true) return fail(badPwd);
+        const su = await supabase.auth.signUp({ email: em, password: pwd });
+        if (su.error) return fail(/at least|weak|short/i.test(su.error.message||"") ? (es ? "Tu contraseña es muy corta para el nuevo sistema (mínimo 6 caracteres). Pídele al administrador que te ponga una nueva." : "Your password is too short for the new system (6 characters minimum). Ask your administrator to set a new one.") : su.error.message);
+        if (!su.data.session) return fail(es ? "Falta un ajuste en Supabase: apaga \"Confirm email\" en Authentication." : "Supabase setting needed: turn off \"Confirm email\" in Authentication.");
+        error = null;
+      }
+      if (error) return fail(connErr);
+      const profile = await loadProfile();
+      if (!profile) { await supabase.auth.signOut(); return fail(es ? "Tu cuenta no está enlazada a un restaurante. Habla con el administrador." : "Your account is not linked to a restaurant. Contact your administrator."); }
+      setUser(profile);
+    } catch (e) { fail(connErr); }
   }
 
   return (
@@ -5085,21 +5099,27 @@ function Settings() {
     const rid = currentUser?.restaurant_id;
     const isExisting = users.some(x=>x.id===u.id);
     if (isExisting) {
-      const { id, ...updateFields } = u;
-      const { error } = await supabase.from("app_users").update(updateFields).eq("id", id);
-      if (error) { alert("Error guardando usuario: "+error.message); return; }
-      setUsers(p=>p.map(x=>x.id===u.id?u:x));
+      const { id, password, auth_id, ...updateFields } = u;
+      const { error } = await supabase.from("app_users").update({ ...updateFields, email: (u.email||"").trim().toLowerCase() }).eq("id", id);
+      if (error) { alert((lang==="en"?"Could not save the user: ":"Error guardando usuario: ")+error.message); return; }
+      if (password) {
+        const pw = await supabase.rpc("admin_set_password", { p_user_id: id, p_password: password });
+        if (pw.error) { alert((lang==="en"?"The password was not changed: ":"No se cambió la contraseña: ")+pw.error.message); return; }
+      }
+      const { password: _p, ...shown } = u;
+      setUsers(p=>p.map(x=>x.id===u.id?shown:x));
     } else {
-      const { id, ...insertFields } = { ...u, restaurant_id: rid };
-      const { data, error } = await supabase.from("app_users").insert(insertFields).select().single();
-      if (error) { alert("Error creando usuario: "+error.message); return; }
+      // New members get a first password here; on their first sign-in it moves to Supabase Auth.
+      const { id, auth_id, ...insertFields } = { ...u, email: (u.email||"").trim().toLowerCase(), restaurant_id: rid };
+      const { data, error } = await supabase.from("app_users").insert(insertFields).select(USER_COLS).single();
+      if (error) { alert((lang==="en"?"Could not create the user: ":"Error creando usuario: ")+error.message); return; }
       setUsers(p=>[...p,data]);
     }
     setEd(null); setAN(false);
   }
   async function removeUser(id){
-    const { error } = await supabase.from("app_users").delete().eq("id", id);
-    if (error) { alert("Error eliminando usuario: "+error.message); return; }
+    const { error } = await supabase.rpc("admin_delete_user", { p_user_id: id });
+    if (error) { alert((lang==="en"?"Could not delete the user: ":"Error eliminando usuario: ")+error.message); return; }
     setUsers(p=>p.filter(x=>x.id!==id));
   }
   const tabs=[
@@ -5688,25 +5708,19 @@ function MobileBottomNav({ page, setPage, lang, pendingShopping }) {
 // ─── ROOT ─────────────────────────────────────────────────────────────────────
 export default function App() {
   const isMobile = useIsMobile();
-  // Session lives ONLY in memory (window.__chefcostSession).
-  // localStorage stores the user record but NOT a valid session flag.
-  // When the PWA window closes and reopens, window.__chefcostSession is gone → login required.
-  const [currentUser, setUserState] = useState(()=>{
-    try {
-      const s = localStorage.getItem("chefcost_user");
-      return s ? JSON.parse(s) : null;
-    } catch(e){ return null; }
-  });
+  // The session is kept by Supabase Auth. The old "chefcost_user" copy (which held the password) is removed.
+  const [currentUser, setUserState] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
   function setUser(u) {
     setUserState(u);
-    try {
-      if (u) {
-        localStorage.setItem("chefcost_user", JSON.stringify(u));
-      } else {
-        localStorage.removeItem("chefcost_user");
-      }
-    } catch(e) {}
+    if (!u) { supabase.auth.signOut(); setPage("dashboard"); }
   }
+  useEffect(() => {
+    try { localStorage.removeItem("chefcost_user"); } catch(e) {}
+    loadProfile().then(p => setUserState(p)).catch(() => {}).finally(() => setAuthReady(true));
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") setUserState(null); });
+    return () => sub.subscription.unsubscribe();
+  }, []);
   const [users,       setUsers]       = useState([]);
   const [ingredients, setIngredients] = useState([]);
   const [recipes,     setRecipes]     = useState([]);
@@ -5727,9 +5741,10 @@ export default function App() {
   const [page,        setPage]        = useState("dashboard");
   const [dbLoading,   setDbLoading]   = useState(true);
   const [dbError,     setDbError]     = useState(null);
-  const [onboardingDone, setOnboardingDone] = useState(() => {
-    try { return !!localStorage.getItem("chefcost_ob_" + (JSON.parse(localStorage.getItem("chefcost_user")||"{}").restaurant_id || "")); } catch(e) { return false; }
-  });
+  const [onboardingDone, setOnboardingDone] = useState(false);
+  useEffect(() => {
+    try { setOnboardingDone(!!localStorage.getItem("chefcost_ob_" + (currentUser?.restaurant_id || ""))); } catch(e) {}
+  }, [currentUser?.restaurant_id]);
 
   // Load all data from Supabase on first mount (only when logged in)
   useEffect(() => {
@@ -5742,7 +5757,7 @@ export default function App() {
           supabase.from("ingredients").select("*").eq("restaurant_id", rid).order("id"),
           supabase.from("recipes").select("*").eq("restaurant_id", rid).order("id"),
           supabase.from("invoices").select("*").eq("restaurant_id", rid).order("date", { ascending: false }),
-          supabase.from("app_users").select("*").eq("restaurant_id", rid).order("id"),
+          supabase.from("app_users").select(USER_COLS).eq("restaurant_id", rid).order("id"),
           supabase.from("app_settings").select("*").eq("restaurant_id", rid).single(),
         ]);
         const shopRes = await supabase.from("shopping_list").select("id").eq("restaurant_id", rid).eq("checked", false);
@@ -5853,7 +5868,7 @@ export default function App() {
           @media (max-width:768px) { .hide-mobile { display:none !important; } }
         `}</style>
 
-        {!currentUser ? <Login/> : (
+        {!authReady ? <div style={{ minHeight:"100vh" }}/> : !currentUser ? <Login/> : (
           <div style={{ display:"flex", minHeight:"100vh", flexDirection:isMobile?"column":"row" }}>
 
             {/* DESKTOP Sidebar */}
