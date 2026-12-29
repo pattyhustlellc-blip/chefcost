@@ -1477,36 +1477,177 @@ function Dashboard() {
 }
 
 // ─── INGREDIENTS ─────────────────────────────────────────────────────────────
-function PriceSparkline({ ingredient }) {
-  // Build points from price_history JSON + current price
+// Recorded prices of an ingredient, oldest first. Each history entry is a price ChefCost saw on
+// that date (when the ingredient was edited or an invoice updated it); the current price is today's.
+function priceHistoryPoints(ingredient) {
   let history = [];
-  try { history = JSON.parse(ingredient.price_history||"[]"); } catch(e) { history=[]; }
+  try { history = JSON.parse(ingredient.price_history || "[]"); } catch (e) { history = []; }
   if (!Array.isArray(history)) history = [];
-  // Always include prev_price and current price as minimum data points
-  const prevP = parseFloat(ingredient.prev_price)||0;
-  const curP  = parseFloat(ingredient.price)||0;
-  let points = [...history.map(h=>parseFloat(h.price)||0)];
-  if (points.length === 0 && prevP > 0 && prevP !== curP) points = [prevP];
-  points.push(curP);
-  // Need at least 2 points to draw a line
-  if (points.length < 2) {
-    return <span style={{fontSize:10,color:TEXT2}}>—</span>;
-  }
-  const W=56, H=22, pad=2;
-  const min=Math.min(...points), max=Math.max(...points);
-  const range=max-min||curP*0.01||1; // avoid div/0
-  const xs = points.map((_,i)=>pad+(i/(points.length-1))*(W-pad*2));
-  const ys = points.map(p=>H-pad-(p-min)/range*(H-pad*2));
-  const pathD = xs.map((x,i)=>`${i===0?"M":"L"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
-  const trend = points[points.length-1] > points[0];
-  const same  = points[points.length-1] === points[0];
-  const lineColor = same?"#aaa": trend?FC_ERR:FC_OK; // red=up (bad for cost), green=down (good)
-  const lastX = xs[xs.length-1], lastY = ys[ys.length-1];
+  const pts = history.map(h => ({ date: h.date || null, price: parseFloat(h.price) || 0 })).filter(p => p.price > 0);
+  const prevP = parseFloat(ingredient.prev_price) || 0, curP = parseFloat(ingredient.price) || 0;
+  if (pts.length === 0 && prevP > 0 && prevP !== curP) pts.push({ date: null, price: prevP });
+  if (curP > 0) pts.push({ date: new Date().toISOString().slice(0, 10), price: curP, current: true });
+  return pts;
+}
+const trendColor = (first, last) => last > first ? FC_ERR : last < first ? FC_OK : "#8E8E93"; // up is bad for cost
+
+function PriceSparkline({ ingredient, onOpen, lang }) {
+  const points = priceHistoryPoints(ingredient).map(p => p.price);
+  if (points.length < 2) return <span style={{ fontSize: 12, color: "#AEAEB2" }} aria-label={lang === "en" ? "No price history" : "Sin historial de precio"}>—</span>;
+  const W = 92, H = 28, padX = 4, padY = 4;
+  const min = Math.min(...points), max = Math.max(...points), range = max - min || 1;
+  const xs = points.map((_, i) => padX + (i / (points.length - 1)) * (W - padX * 2));
+  const y = (p) => max === min ? H / 2 : H - padY - ((p - min) / range) * (H - padY * 2);
+  const ys = points.map(y);
+  const line = xs.map((x, i) => `${i ? "L" : "M"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
+  const area = `${line} L${xs[xs.length - 1].toFixed(1)},${H} L${xs[0].toFixed(1)},${H} Z`;
+  const color = trendColor(points[0], points[points.length - 1]);
   return (
-    <svg width={W} height={H} style={{display:"block",overflow:"visible"}}>
-      <path d={pathD} fill="none" stroke={lineColor} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round"/>
-      <circle cx={lastX} cy={lastY} r={2.5} fill={lineColor}/>
-    </svg>
+    <button onClick={onOpen} aria-label={(lang === "en" ? "Price history: " : "Historial de precio: ") + ingredient.name}
+      title={lang === "en" ? "See price history" : "Ver historial de precio"}
+      style={{ background: "none", border: "none", padding: "4px 6px", margin: "-4px -6px", borderRadius: 8, cursor: "pointer", display: "block" }}
+      onMouseEnter={e => e.currentTarget.style.background = SURF2} onMouseLeave={e => e.currentTarget.style.background = "none"}>
+      <svg width={W} height={H} style={{ display: "block", overflow: "visible" }} aria-hidden="true">
+        <path d={area} fill={color} opacity={0.10}/>
+        <line x1={padX} x2={W - padX} y1={ys[0]} y2={ys[0]} stroke="#C7C7CC" strokeWidth={1} strokeDasharray="2 2"/>
+        <path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"/>
+        <circle cx={xs[xs.length - 1]} cy={ys[ys.length - 1]} r={3.5} fill={color} stroke={SURF} strokeWidth={2}/>
+      </svg>
+    </button>
+  );
+}
+
+function PriceHistoryModal({ ingredient, onClose }) {
+  const { lang, currency } = useApp();
+  const en = lang === "en";
+  const [hover, setHover] = useState(null);
+  const [W, setW] = useState(560);            // drawn at the real width so text stays 12px on phones
+  const boxRef = useRef(null);
+  useEffect(() => {
+    const el = boxRef.current; if (!el) return;
+    const measure = () => setW(Math.max(260, Math.round(el.getBoundingClientRect().width)));
+    measure();
+    const ro = new ResizeObserver(measure); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const pts = priceHistoryPoints(ingredient);
+  const fmtDate = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString(en ? "en-US" : "es-US", { day: "numeric", month: "short", year: "numeric" }) : (en ? "Earlier" : "Antes");
+  const money = (n) => fmt(n, currency);
+  const first = pts[0]?.price || 0, last = pts[pts.length - 1]?.price || 0;
+  const color = trendColor(first, last);
+  const chg = first > 0 ? ((last - first) / first) * 100 : 0;
+  const hi = Math.max(...pts.map(p => p.price)), lo = Math.min(...pts.map(p => p.price));
+
+  // Chart geometry (viewBox units; the SVG scales to the modal width).
+  const H = W < 420 ? 190 : 220, L = 58, R = 14, T = 12, B = 28;
+  const span = hi - lo || hi * 0.1 || 1;
+  const step = (() => { const raw = span / 3, mag = Math.pow(10, Math.floor(Math.log10(raw))); return [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw); })();
+  const yMin = Math.floor((lo - span * 0.1) / step) * step, yMax = Math.ceil((hi + span * 0.1) / step) * step;
+  const ticks = []; for (let v = Math.max(0, yMin); v <= yMax + 1e-9; v += step) ticks.push(+v.toFixed(4));
+  const yLo = ticks[0], yHi = ticks[ticks.length - 1];
+  const yPos = (p) => T + (1 - (p - yLo) / (yHi - yLo || 1)) * (H - T - B);
+  const times = pts.map(p => p.date ? new Date(p.date + "T00:00:00").getTime() : null);
+  const known = times.filter(t => t != null);
+  const useTime = known.length === pts.length && Math.max(...known) > Math.min(...known);
+  const xPos = (i) => useTime
+    ? L + ((times[i] - Math.min(...known)) / (Math.max(...known) - Math.min(...known))) * (W - L - R)
+    : L + (pts.length === 1 ? 0.5 : i / (pts.length - 1)) * (W - L - R);
+  const xs = pts.map((_, i) => xPos(i)), ys = pts.map(p => yPos(p.price));
+  const line = xs.map((x, i) => `${i ? "L" : "M"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
+  const area = `${line} L${xs[xs.length - 1].toFixed(1)},${H - B} L${xs[0].toFixed(1)},${H - B} Z`;
+  const xLabels = pts.length <= 4 ? pts.map((_, i) => i) : [0, Math.floor((pts.length - 1) / 2), pts.length - 1];
+
+  function onMove(e) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - box.left;
+    let best = 0;
+    xs.forEach((px, i) => { if (Math.abs(px - x) < Math.abs(xs[best] - x)) best = i; });
+    setHover(best);
+  }
+  const hp = hover != null ? pts[hover] : null;
+  const stat = (label, value, sub, subColor) => (
+    <div style={{ flex: "1 1 100px", minWidth: 0 }}>
+      <div style={{ fontSize: 12, color: TEXT2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div>
+      <div style={{ fontSize: 20, fontWeight: 700, color: TEXT, lineHeight: 1.25 }}>{value}</div>
+      {sub && <div style={{ fontSize: 12, color: subColor || TEXT2, display: "flex", alignItems: "center", gap: 4 }}>{sub}</div>}
+    </div>
+  );
+  const rows = pts.map((p, i) => ({ ...p, diff: i > 0 && pts[i - 1].price > 0 ? ((p.price - pts[i - 1].price) / pts[i - 1].price) * 100 : null })).reverse();
+
+  return (
+    <div style={g.modal} onClick={onClose}>
+      <div style={{ ...g.mbox, maxWidth: 640 }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="phTitle">
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div id="phTitle" style={{ fontSize: 17, fontWeight: 600, color: TEXT }}>{en ? "Price history" : "Historial de precio"}</div>
+            <div style={{ fontSize: 13, color: TEXT2, marginTop: 2 }}>{[ingredient.name, ingredient.supplier, ingredient.unit_purchase && `${en ? "per" : "por"} ${ingredient.unit_purchase}`].filter(Boolean).join(" · ")}</div>
+          </div>
+          <button style={{ ...g.btnS, width: 36, minHeight: 36, padding: 0, justifyContent: "center" }} onClick={onClose} aria-label={en ? "Close" : "Cerrar"}><i className="ti ti-x" aria-hidden="true"/></button>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "12px 16px", padding: "14px 0", borderBottom: `1px solid ${BDR}` }}>
+          {stat(en ? "Current price" : "Precio actual", money(last))}
+          {stat(en ? `Since ${fmtDate(pts[0]?.date)}` : `Desde ${fmtDate(pts[0]?.date).toLowerCase()}`,
+            `${chg > 0 ? "+" : ""}${chg.toFixed(1)}%`,
+            <><i className={`ti ${chg > 0 ? "ti-trending-up" : chg < 0 ? "ti-trending-down" : "ti-minus"}`} aria-hidden="true"/>{chg > 0 ? (en ? "Went up" : "Subió") : chg < 0 ? (en ? "Went down" : "Bajó") : (en ? "No change" : "Sin cambio")} {money(Math.abs(last - first))}</>, color)}
+          {stat(en ? "Highest" : "Más alto", money(hi))}
+          {stat(en ? "Lowest" : "Más bajo", money(lo))}
+        </div>
+
+        <div ref={boxRef} style={{ position: "relative", marginTop: 12 }}>
+          <svg width={W} height={H} style={{ display: "block", touchAction: "none" }}
+            onMouseMove={onMove} onMouseLeave={() => setHover(null)} onPointerDown={onMove}
+            role="img" aria-label={en ? `Price from ${money(first)} to ${money(last)}` : `Precio de ${money(first)} a ${money(last)}`}>
+            {ticks.map(v => (
+              <g key={v}>
+                <line x1={L} x2={W - R} y1={yPos(v)} y2={yPos(v)} stroke="#EFEFF4" strokeWidth={1}/>
+                <text x={L - 8} y={yPos(v) + 4} textAnchor="end" fontSize={12} fill={TEXT2}>{money(v)}</text>
+              </g>
+            ))}
+            {xLabels.map(i => (
+              <text key={i} x={xs[i]} y={H - 8} fontSize={12} fill={TEXT2}
+                textAnchor={i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"}>{pts[i].current ? (en ? "Today" : "Hoy") : fmtDate(pts[i].date)}</text>
+            ))}
+            <path d={area} fill={color} opacity={0.08}/>
+            <path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"/>
+            {hover != null && <line x1={xs[hover]} x2={xs[hover]} y1={T} y2={H - B} stroke="#C7C7CC" strokeWidth={1}/>}
+            {xs.map((x, i) => <circle key={i} cx={x} cy={ys[i]} r={hover === i ? 5.5 : 4} fill={color} stroke={SURF} strokeWidth={2}/>)}
+          </svg>
+          {hp && (
+            <div style={{ position: "absolute", top: 0, left: `${(xs[hover] / W) * 100}%`, transform: `translateX(${xs[hover] / W > 0.7 ? "-100%" : xs[hover] / W < 0.3 ? "0" : "-50%"})`,
+              background: SURF, border: `1px solid ${BDR}`, borderRadius: 8, padding: "6px 10px", fontSize: 12, color: TEXT, boxShadow: "0 2px 8px rgba(0,0,0,0.08)", pointerEvents: "none", whiteSpace: "nowrap" }}>
+              <div style={{ color: TEXT2 }}>{hp.current ? (en ? "Today" : "Hoy") : fmtDate(hp.date)}</div>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>{money(hp.price)}</div>
+            </div>
+          )}
+        </div>
+
+        <div style={{ border: `1px solid ${BDR}`, borderRadius: 10, overflow: "hidden", marginTop: 12 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+            <thead><tr>
+              <th style={{ ...g.th, background: "#F7F7FA" }}>{en ? "Date" : "Fecha"}</th>
+              <th style={{ ...g.th, background: "#F7F7FA", textAlign: "right" }}>{en ? "Price" : "Precio"}</th>
+              <th style={{ ...g.th, background: "#F7F7FA", textAlign: "right" }}>{en ? "Change" : "Cambio"}</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i}>
+                  <td style={{ ...g.td, borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>{r.current ? (en ? "Today (current)" : "Hoy (actual)") : fmtDate(r.date)}</td>
+                  <td style={{ ...g.td, textAlign: "right", fontWeight: 600, borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>{money(r.price)}</td>
+                  <td style={{ ...g.td, textAlign: "right", borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>
+                    {r.diff == null || Math.abs(r.diff) < 0.05 ? <span style={{ color: TEXT2 }}>—</span> : <span style={g.pp(r.diff > 0, false)}>{r.diff > 0 ? "+" : "-"}{Math.abs(r.diff).toFixed(1)}%</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div style={{ fontSize: 12, color: TEXT2, marginTop: 8, lineHeight: 1.45 }}>
+          {en ? "Prices ChefCost recorded each time the ingredient was edited or an invoice updated it. The last 12 changes are kept."
+              : "Precios que ChefCost registró cada vez que se editó el ingrediente o una factura lo actualizó. Se guardan los últimos 12 cambios."}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1521,6 +1662,7 @@ function Ingredients() {
   const [showDups, setShowDups] = useState(false);
   const [dupGroups, setDupGroups] = useState([]);
   const [merging, setMerging] = useState(false);
+  const [histIng, setHistIng] = useState(null);
   const suppliers = [...new Set(ingredients.map(i => i.supplier))];
   const filtered  = ingredients.filter(i =>
     (fCat==="all"||i.category===fCat) &&
@@ -1727,10 +1869,21 @@ function Ingredients() {
                       <div style={{fontSize:15,color:TEXT,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ing.name}</div>
                       <div style={{fontSize:12,color:TEXT2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{[ing.supplier, ing.unit_purchase && ing.unit_use ? `${ing.unit_purchase} → ${ing.unit_use}` : (ing.unit_purchase||ing.unit_use)].filter(Boolean).join(" · ")}</div>
                     </div>
+                    {priceHistoryPoints(ing).length >= 2 ? (
+                      <button onClick={()=>setHistIng(ing)} aria-label={(lang==="en"?"Price history: ":"Historial de precio: ")+ing.name}
+                        style={{textAlign:"right",flexShrink:0,background:"none",border:"none",padding:"4px 6px",borderRadius:8,cursor:"pointer",display:"flex",alignItems:"center",gap:6}}>
+                        <div>
+                          <div style={{fontSize:15,fontWeight:600,color:TEXT}}>{fmt(ing.price,currency)}</div>
+                          {!d.same && <span style={g.pp(d.up,d.same)}>{d.up?"+":"-"}{d.pct}%</span>}
+                        </div>
+                        <i className="ti ti-chart-line" aria-hidden="true" style={{fontSize:16,color:TEXT2}}/>
+                      </button>
+                    ) : (
                     <div style={{textAlign:"right",flexShrink:0}}>
                       <div style={{fontSize:15,fontWeight:600,color:TEXT}}>{fmt(ing.price,currency)}</div>
                       {!d.same && <span style={g.pp(d.up,d.same)}>{d.up?"+":"-"}{d.pct}%</span>}
                     </div>
+                    )}
                     <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
                     <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
                   </div>
@@ -1739,7 +1892,8 @@ function Ingredients() {
             </div>
           ) : (
           <div style={{ overflowX:"auto" }}>
-            <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
+            <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12, tableLayout:"fixed", minWidth:860 }}>
+              <colgroup><col/><col style={{width:"15%"}}/><col style={{width:86}}/><col style={{width:72}}/><col style={{width:86}}/><col style={{width:86}}/><col style={{width:84}}/><col style={{width:118}}/><col style={{width:100}}/></colgroup>
               <thead><tr>
                 <th style={g.th}>{t("name",lang)}</th><th style={g.th}>{t("supplier",lang)}</th>
                 <th style={g.th}>{t("unitPurchase",lang)}</th><th style={g.th}>{t("unitUse",lang)}</th>
@@ -1752,14 +1906,14 @@ function Ingredients() {
                   const d  = priceDiff(ing.price, ing.prev_price);
                   return (
                     <tr key={ing.id} onMouseEnter={e=>e.currentTarget.style.background=SURF2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
-                      <td style={{...g.td,fontWeight:500}}>{ing.name}</td>
-                      <td style={{...g.td,color:TEXT2}}>{ing.supplier}</td>
+                      <td style={{...g.td,fontWeight:500,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} title={ing.name}>{ing.name}</td>
+                      <td style={{...g.td,color:TEXT2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} title={ing.supplier}>{ing.supplier}</td>
                       <td style={g.td}><span style={g.badge("gray")}>{ing.unit_purchase}</span></td>
                       <td style={g.td}><span style={g.badge("gray")}>{ing.unit_use}</span></td>
                       <td style={{...g.td,fontWeight:600}}>{fmt(ing.price,currency)}</td>
                       <td style={{...g.td,color:TEXT2}}>{fmt(ing.prev_price,currency)}</td>
                       <td style={g.td}><span style={g.pp(d.up,d.same)}>{d.same?"—":<>{d.up?"+":"-"}{d.pct}%</>}</span></td>
-                      <td style={{...g.td,paddingTop:4,paddingBottom:4}}><PriceSparkline ingredient={ing}/></td>
+                      <td style={{...g.td,paddingTop:4,paddingBottom:4}}><PriceSparkline ingredient={ing} lang={lang} onOpen={()=>setHistIng(ing)}/></td>
                       <td style={g.td}>
                         <div style={{display:"flex",gap:5}}>
                           <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
@@ -1775,6 +1929,8 @@ function Ingredients() {
           )}
         </div>
       ))}
+
+      {histIng && <PriceHistoryModal ingredient={histIng} onClose={()=>setHistIng(null)}/>}
 
       {(edit||addNew) && (
         <IngModal item={edit||blank} onSave={save} onClose={()=>{setEd(null);setAN(false);}} isNew={addNew} lang={lang}/>
@@ -4697,6 +4853,253 @@ async function readSalesFile(file) {
   return parseCSV(await file.text());
 }
 
+// ─── MENU ENGINEERING (inside Sales) ─────────────────────────────────────────
+// Classic Kasavana–Smith matrix. A dish is "popular" when its share of dishes sold is at least
+// 70% of an even share (0.7 ÷ number of dishes), and "high margin" when its contribution margin
+// (average selling price from the POS − recipe cost per portion) is at least the menu's
+// weighted average margin.
+const normPos = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+const ME_CLASSES = {
+  star:  { icon: "ti-star",        color: FC_OK,     bg: "rgba(15,123,15,0.10)",
+           es: "Estrella",           en: "Star",
+           tipEs: "Se venden mucho y dejan buen margen. Cuida la calidad y el precio, y tenlos bien a la vista.",
+           tipEn: "Sell well and earn well. Protect quality and price, and keep them easy to find." },
+  horse: { icon: "ti-horse",       color: FC_WARN,   bg: "rgba(157,93,0,0.10)",
+           es: "Caballo de batalla", en: "Plowhorse",
+           tipEs: "Se venden mucho pero dejan poco. Sube un poco el precio o baja el costo de la porción.",
+           tipEn: "Sell well but earn little. Raise the price a little or lower the portion cost." },
+  puzzle:{ icon: "ti-puzzle",      color: "#0062CC", bg: "rgba(0,98,204,0.10)",
+           es: "Enigma",             en: "Puzzle",
+           tipEs: "Dejan buen margen pero se venden poco. Promociónalos, mejora el nombre o la foto, o muévelos en el menú.",
+           tipEn: "Earn well but sell little. Promote them, improve the name or photo, or move them on the menu." },
+  dog:   { icon: "ti-thumb-down",  color: FC_ERR,    bg: "rgba(196,43,28,0.10)",
+           es: "Perro",              en: "Dog",
+           tipEs: "Se venden poco y dejan poco. Piensa en quitarlos o rehacerlos.",
+           tipEn: "Sell little and earn little. Consider removing or reworking them." },
+};
+
+function MenuEngineering({ report, money, isMobile }) {
+  const { lang, currentUser, recipes, ingredients } = useApp();
+  const en = lang === "en";
+  const rid = currentUser?.restaurant_id;
+  const canEdit = currentUser?.role === "admin" || currentUser?.permissions?.sales === "edit";
+  const [maps, setMaps] = useState({});          // normalized POS name -> {recipe_id, ignored}
+  const [mapMissing, setMapMissing] = useState(false);
+  const [showLinks, setShowLinks] = useState(false);
+
+  useEffect(() => {
+    supabase.from("sales_item_map").select("pos_name,recipe_id,ignored").eq("restaurant_id", rid).then(({ data, error }) => {
+      if (error) { setMapMissing(true); return; }
+      const m = {};
+      (data || []).forEach(r => { m[r.pos_name] = { recipe_id: r.recipe_id, ignored: r.ignored }; });
+      setMaps(m);
+    });
+  }, [rid]);
+
+  const dishes = recipes.filter(r => r.recipe_type !== "prep" && !r.is_subrecipe);
+  const byNorm = {};
+  dishes.forEach(r => { const k = normPos(r.name); if (k && !byNorm[k]) byNorm[k] = r; });
+
+  // Which recipe each POS line is: saved link first, then an exact name match.
+  const items = (Array.isArray(report.items) ? report.items : []).filter(it => (parseFloat(it.qty) || 0) > 0);
+  const resolve = (name) => {
+    const k = normPos(name);
+    const m = maps[k];
+    if (m) {
+      if (m.ignored) return { status: "ignored" };
+      const r = dishes.find(d => String(d.id) === String(m.recipe_id));
+      if (r) return { status: "linked", recipe: r };
+    }
+    if (byNorm[k]) return { status: "auto", recipe: byNorm[k] };
+    return { status: "none" };
+  };
+  const lines = items.map(it => ({ ...it, ...resolve(it.name) }));
+  const unlinked = lines.filter(l => l.status === "none");
+
+  // Group POS lines by recipe (two POS names can be the same dish).
+  const agg = {};
+  lines.filter(l => l.recipe).forEach(l => {
+    const a = agg[l.recipe.id] || (agg[l.recipe.id] = { recipe: l.recipe, qty: 0, net: 0, names: [] });
+    a.qty += parseFloat(l.qty) || 0;
+    a.net += parseFloat(l.net) || 0;
+    a.names.push(l.name);
+  });
+  const rowsAll = Object.values(agg).map(a => {
+    const cost = calcRecipe(a.recipe, ingredients, recipes).cpp;
+    const price = a.qty > 0 ? a.net / a.qty : 0;
+    return { ...a, cost, price, cm: price - cost, noCost: !(cost > 0) };
+  });
+  const rows = rowsAll.filter(r => !r.noCost && r.price > 0);
+  const noCost = rowsAll.filter(r => r.noCost || !(r.price > 0));
+  const totalQty = rows.reduce((s, r) => s + r.qty, 0);
+  const avgCm = totalQty > 0 ? rows.reduce((s, r) => s + r.cm * r.qty, 0) / totalQty : 0;
+  const popLine = rows.length ? 0.7 / rows.length : 0;
+  rows.forEach(r => {
+    r.mix = totalQty > 0 ? r.qty / totalQty : 0;
+    const pop = r.mix >= popLine, high = r.cm >= avgCm;
+    r.cls = pop && high ? "star" : pop ? "horse" : high ? "puzzle" : "dog";
+  });
+  rows.sort((a, b) => b.cm * b.qty - a.cm * a.qty);
+
+  async function setLink(name, value) {
+    const k = normPos(name);
+    const rec = value === "ignore" ? { recipe_id: null, ignored: true } : value ? { recipe_id: value, ignored: false } : null;
+    setMaps(p => { const n = { ...p }; if (rec) n[k] = rec; else delete n[k]; return n; });
+    if (mapMissing) return;
+    const res = rec
+      ? await supabase.from("sales_item_map").upsert({ restaurant_id: rid, pos_name: k, ...rec, updated_at: new Date().toISOString() }, { onConflict: "restaurant_id,pos_name" })
+      : await supabase.from("sales_item_map").delete().eq("restaurant_id", rid).eq("pos_name", k);
+    if (res.error) setMapMissing(true);
+  }
+
+  const secHead = { fontSize: 13, color: TEXT2, textTransform: "uppercase", letterSpacing: 0.3, margin: "0 0 6px 16px" };
+  const group = { background: SURF, borderRadius: 12, overflow: "hidden", border: `1px solid ${BDR}` };
+  const sep = (left) => <span aria-hidden="true" style={{ position: "absolute", left, right: 0, top: 0, height: 1, background: BDR }}/>;
+  const row = { position: "relative", display: "flex", alignItems: "center", gap: 12, minHeight: 48, padding: "10px 16px" };
+  const pct = (x) => `${(x * 100).toFixed(1)}%`;
+  const badge = (cls) => {
+    const c = ME_CLASSES[cls];
+    return <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600, color: c.color, background: c.bg, borderRadius: 99, padding: "3px 9px", whiteSpace: "nowrap" }}>
+      <i className={`ti ${c.icon}`} aria-hidden="true" style={{ fontSize: 13 }}/>{en ? c.en : c.es}</span>;
+  };
+  const linkedCount = lines.length - unlinked.length;
+
+  return (
+    <div>
+      <h2 style={secHead}>{en ? "Menu engineering" : "Ingeniería de menú"}</h2>
+
+      {mapMissing && (
+        <div style={{ ...group, padding: "12px 16px", marginBottom: 10, fontSize: 13, color: TEXT, lineHeight: 1.5, display: "flex", gap: 10 }}>
+          <i className="ti ti-database-exclamation" aria-hidden="true" style={{ fontSize: 18, color: FC_WARN }}/>
+          <span>{en ? "Links you choose are not saved yet: run 09-enlaces-ventas-recetas.sql once in Supabase. Dishes with the same name as a recipe are linked anyway."
+                    : "Los enlaces que elijas todavía no se guardan: corre una vez 09-enlaces-ventas-recetas.sql en Supabase. Los platos que se llaman igual que una receta se enlazan de todos modos."}</span>
+        </div>
+      )}
+
+      {/* Link status */}
+      <div style={{ ...group, marginBottom: 14 }}>
+        <div style={{ ...row, flexWrap: "wrap" }}>
+          <i className={`ti ${unlinked.length ? "ti-link-off" : "ti-link"}`} aria-hidden="true" style={{ fontSize: 18, color: unlinked.length ? FC_WARN : FC_OK }}/>
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <div style={{ fontSize: 14, color: TEXT, fontWeight: 500 }}>
+              {en ? `${linkedCount} of ${lines.length} sold items linked to a recipe` : `${linkedCount} de ${lines.length} artículos vendidos enlazados a una receta`}
+            </div>
+            <div style={{ fontSize: 12, color: TEXT2, marginTop: 2 }}>
+              {unlinked.length
+                ? (en ? `${unlinked.length} not linked yet; they are left out of the analysis.` : `${unlinked.length} sin enlazar; no cuentan en el análisis.`)
+                : (en ? "Every sold item is linked or marked as not a dish." : "Todos los artículos están enlazados o marcados como no-plato.")}
+            </div>
+          </div>
+          {canEdit && <button style={g.btnS} onClick={() => setShowLinks(v => !v)} aria-expanded={showLinks}>
+            <i className={`ti ${showLinks ? "ti-chevron-up" : "ti-link"}`} aria-hidden="true"/>{showLinks ? (en ? "Close" : "Cerrar") : (en ? "Link items" : "Enlazar")}
+          </button>}
+        </div>
+        {showLinks && lines.slice().sort((a, b) => (a.status === "none" ? 0 : 1) - (b.status === "none" ? 0 : 1) || a.name.localeCompare(b.name)).map(l => {
+          const k = normPos(l.name);
+          const saved = maps[k];
+          const value = saved ? (saved.ignored ? "ignore" : String(saved.recipe_id)) : (l.status === "auto" ? String(l.recipe.id) : "");
+          return (
+            <div key={l.name} style={{ ...row, flexWrap: isMobile ? "wrap" : "nowrap", gap: isMobile ? 6 : 12 }}>{sep(16)}
+              <div style={{ flex: 1, minWidth: 140 }}>
+                <div style={{ fontSize: 14, color: TEXT }}>{l.name}</div>
+                <div style={{ fontSize: 12, color: l.status === "none" ? FC_WARN : TEXT2 }}>
+                  {l.status === "none" ? (en ? "Not linked" : "Sin enlazar") : l.status === "auto" ? (en ? "Same name as the recipe" : "Mismo nombre que la receta") : l.status === "ignored" ? (en ? "Not a menu dish" : "No es un plato") : (en ? "Linked" : "Enlazado")}
+                  {` · ${parseFloat(l.qty) || 0} ${en ? "sold" : "vendidos"}`}
+                </div>
+              </div>
+              <select aria-label={(en ? "Recipe for " : "Receta para ") + l.name} style={{ ...g.sel, width: isMobile ? "100%" : 240 }}
+                value={value} onChange={e => setLink(l.name, e.target.value)}>
+                <option value="">{en ? "— Choose recipe —" : "— Elegir receta —"}</option>
+                {dishes.slice().sort((a, b) => a.name.localeCompare(b.name)).map(d => <option key={d.id} value={String(d.id)}>{d.name}</option>)}
+                <option value="ignore">{en ? "Not a menu dish (leave out)" : "No es un plato del menú (no contar)"}</option>
+              </select>
+            </div>
+          );
+        })}
+      </div>
+
+      {rows.length === 0 ? (
+        <div style={{ ...group, padding: 16, fontSize: 13, color: TEXT2, lineHeight: 1.5 }}>
+          {en ? "Link the sold items to your recipes to see which dishes earn the most." : "Enlaza los artículos vendidos con tus recetas para ver qué platos te dejan más."}
+        </div>
+      ) : (<>
+        {/* The four groups */}
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 10, marginBottom: 14 }}>
+          {["star", "horse", "puzzle", "dog"].map(cls => {
+            const c = ME_CLASSES[cls];
+            const list = rows.filter(r => r.cls === cls);
+            return (
+              <div key={cls} style={{ ...group, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ width: 30, height: 30, borderRadius: 8, background: c.bg, color: c.color, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    <i className={`ti ${c.icon}`} aria-hidden="true" style={{ fontSize: 17 }}/>
+                  </span>
+                  <span style={{ fontSize: 15, fontWeight: 600, color: TEXT, flex: 1 }}>{en ? c.en : c.es}</span>
+                  <span style={{ fontSize: 20, fontWeight: 700, color: c.color }}>{list.length}</span>
+                </div>
+                <div style={{ fontSize: 12, color: TEXT2, lineHeight: 1.45 }}>{en ? c.tipEn : c.tipEs}</div>
+                {list.length > 0 && <div style={{ fontSize: 13, color: TEXT, lineHeight: 1.45 }}>{list.map(r => r.recipe.name).join(", ")}</div>}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Per dish */}
+        <div style={group}>
+          {!isMobile && (
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) 0.7fr 0.9fr 0.8fr 0.8fr 0.7fr minmax(160px,1.3fr)", gap: 8, padding: "10px 16px", fontSize: 12, color: TEXT2, background: "#F7F7FA", borderBottom: `1px solid ${BDR}` }}>
+              <span>{en ? "Dish" : "Plato"}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Sold" : "Vendidos"}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Avg. price" : "Precio prom."}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Cost" : "Costo"}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Margin" : "Margen"}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Mix" : "Mezcla"}</span>
+              <span style={{ textAlign: "right" }}>{en ? "Group" : "Grupo"}</span>
+            </div>
+          )}
+          {rows.map((r, i) => isMobile ? (
+            <div key={r.recipe.id} style={{ position: "relative", padding: "12px 16px", display: "flex", flexDirection: "column", gap: 6 }}>{i > 0 && sep(16)}
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ flex: 1, fontSize: 15, fontWeight: 600, color: TEXT, minWidth: 0 }}>{r.recipe.name}</span>{badge(r.cls)}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", fontSize: 13, color: TEXT2 }}>
+                <span>{en ? "Sold" : "Vendidos"} <b style={{ color: TEXT }}>{r.qty}</b></span>
+                <span>{en ? "Price" : "Precio"} <b style={{ color: TEXT }}>{money(r.price)}</b></span>
+                <span>{en ? "Cost" : "Costo"} <b style={{ color: TEXT }}>{money(r.cost)}</b></span>
+                <span>{en ? "Margin" : "Margen"} <b style={{ color: TEXT }}>{money(r.cm)}</b></span>
+                <span>{en ? "Mix" : "Mezcla"} <b style={{ color: TEXT }}>{pct(r.mix)}</b></span>
+              </div>
+            </div>
+          ) : (
+            <div key={r.recipe.id} style={{ position: "relative", display: "grid", gridTemplateColumns: "minmax(0,2fr) 0.7fr 0.9fr 0.8fr 0.8fr 0.7fr minmax(160px,1.3fr)", gap: 8, alignItems: "center", padding: "10px 16px", fontSize: 14, color: TEXT }}>{i > 0 && sep(16)}
+              <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.names.join(", ")}>{r.recipe.name}</span>
+              <span style={{ textAlign: "right" }}>{r.qty}</span>
+              <span style={{ textAlign: "right" }}>{money(r.price)}</span>
+              <span style={{ textAlign: "right", color: TEXT2 }}>{money(r.cost)}</span>
+              <span style={{ textAlign: "right", fontWeight: 600 }}>{money(r.cm)}</span>
+              <span style={{ textAlign: "right", color: TEXT2 }}>{pct(r.mix)}</span>
+              <span style={{ textAlign: "right" }}>{badge(r.cls)}</span>
+            </div>
+          ))}
+        </div>
+        <p style={{ fontSize: 12, color: TEXT2, lineHeight: 1.5, margin: "8px 16px 0" }}>
+          {en
+            ? `Price is the average you actually charged (net sales ÷ units sold). Margin = price − recipe cost per portion. Popular = at least ${pct(popLine)} of dishes sold (70% of an even share). High margin = at least ${money(avgCm)}, the menu's average margin.`
+            : `El precio es el promedio que cobraste de verdad (ventas netas ÷ unidades). Margen = precio − costo de la receta por porción. Popular = al menos ${pct(popLine)} de los platos vendidos (70% de una parte igual). Margen alto = al menos ${money(avgCm)}, el margen promedio del menú.`}
+        </p>
+        {noCost.length > 0 && (
+          <div style={{ fontSize: 12, color: FC_WARN, margin: "8px 16px 0", display: "flex", gap: 6, alignItems: "flex-start", lineHeight: 1.5 }}>
+            <i className="ti ti-alert-triangle" aria-hidden="true" style={{ marginTop: 2 }}/>
+            <span>{en ? `Left out because the recipe has no cost yet: ${noCost.map(r => r.recipe.name).join(", ")}.` : `No cuentan porque la receta todavía no tiene costo: ${noCost.map(r => r.recipe.name).join(", ")}.`}</span>
+          </div>
+        )}
+      </>)}
+    </div>
+  );
+}
+
 function Sales() {
   const { lang, currency, currentUser, invoices } = useApp();
   const isMobile = useIsMobile();
@@ -5049,6 +5452,9 @@ function Sales() {
         </div>
       )}
 
+      {/* ── Menu engineering ── */}
+      {sel && Array.isArray(sel.items) && sel.items.length > 0 && <MenuEngineering key={sel.id} report={sel} money={money} isMobile={isMobile}/>}
+
       {/* ── Saved periods ── */}
       {!missingTable && (
         <div>
@@ -5090,8 +5496,116 @@ function Sales() {
   );
 }
 
+// Admins edit their restaurant's name and logo. Goes through update_my_restaurant() (SQL 10),
+// which can change only those two fields, never the plan.
+// Draws the logo centered on a 200x200 canvas at `scale` of the circle, so nothing is cut by the round frame.
+function renderLogo(src, scale) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const S = 200, c = document.createElement("canvas");
+      c.width = S; c.height = S;
+      const k = (S * scale) / Math.max(img.width, img.height), w = img.width * k, h = img.height * k;
+      c.getContext("2d").drawImage(img, (S - w) / 2, (S - h) / 2, w, h);
+      resolve(c.toDataURL("image/png"));
+    };
+    img.onerror = () => reject(new Error("bad image"));
+    img.src = src;
+  });
+}
+const readAsDataURL = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+
+function RestaurantProfile() {
+  const { lang, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo } = useApp();
+  const showToast = useToast();
+  const en = lang === "en";
+  const [name, setName] = useState(restaurantName || "");
+  const [logo, setLogo] = useState(restaurantLogo || null);
+  const [saving, setSaving] = useState(false);
+  const [orig, setOrig] = useState(null);     // the uploaded picture, kept to redraw at another size
+  const [scale, setScale] = useState(0.8);
+  const fileRef = useRef(null);
+  const changed = name.trim() !== (restaurantName || "") || logo !== (restaurantLogo || null);
+  const group = { background: SURF, borderRadius: 12, overflow: "hidden", border: `1px solid ${BDR}` };
+  const secHead = { fontSize: 13, color: TEXT2, textTransform: "uppercase", letterSpacing: 0.3, margin: "0 0 6px 16px", fontWeight: 400 };
+
+  async function pick(e) {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    if (!/^image\//.test(f.type)) { alert(en ? "Choose an image file (PNG or JPG)." : "Elige un archivo de imagen (PNG o JPG)."); return; }
+    try { const src = await readAsDataURL(f); setOrig(src); setScale(0.8); setLogo(await renderLogo(src, 0.8)); }
+    catch (err) { alert(en ? "Could not read that image." : "No se pudo leer esa imagen."); }
+  }
+  async function resize(v) {
+    setScale(v);
+    if (orig) { try { setLogo(await renderLogo(orig, v)); } catch (e) {} }
+  }
+
+  async function save() {
+    if (!name.trim()) { alert(en ? "Enter the restaurant name." : "Escribe el nombre del restaurante."); return; }
+    setSaving(true);
+    const { error } = await supabase.rpc("update_my_restaurant", { p_name: name.trim(), p_logo: logo });
+    setSaving(false);
+    if (error) {
+      alert(/update_my_restaurant|PGRST202|schema cache/i.test((error.message || "") + (error.code || ""))
+        ? (en ? "One setup step is missing: run 10-nombre-y-logo-restaurante.sql once in Supabase." : "Falta un paso de configuración: corre una vez 10-nombre-y-logo-restaurante.sql en Supabase.")
+        : (en ? "Could not save: " : "No se pudo guardar: ") + error.message);
+      return;
+    }
+    setRestaurantName(name.trim()); setRestaurantLogo(logo); setOrig(null);
+    showToast(en ? "Restaurant saved" : "Restaurante guardado");
+  }
+
+  return (
+    <div>
+      <h2 style={secHead}>{en ? "Restaurant" : "Restaurante"}</h2>
+      <div style={group}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", flexWrap: "wrap" }}>
+          <div style={{ width: 64, height: 64, borderRadius: "50%", overflow: "hidden", border: `1px solid ${BDR}`, background: SURF, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <img src={logo || "/knives-logo.png"} alt={en ? "Restaurant logo" : "Logo del restaurante"} style={{ width: logo ? "100%" : "70%", height: logo ? "100%" : "70%", objectFit: "contain" }}/>
+          </div>
+          <div style={{ flex: 1, minWidth: 160 }}>
+            <div style={{ fontSize: 15, color: TEXT }}>{en ? "Logo" : "Logo"}</div>
+            <div style={{ fontSize: 12, color: TEXT2, lineHeight: 1.4 }}>{en ? "Shown next to the menu. A square PNG or JPG works best." : "Se ve junto al menú. Funciona mejor una imagen cuadrada PNG o JPG."}</div>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button style={{ ...g.btnS, minHeight: 36, padding: "6px 14px" }} onClick={() => fileRef.current?.click()}>
+              <i className="ti ti-upload" aria-hidden="true"/>{logo ? (en ? "Change" : "Cambiar") : (en ? "Upload" : "Subir")}
+            </button>
+            {logo && <button aria-label={en ? "Remove logo" : "Quitar logo"} title={en ? "Remove logo" : "Quitar logo"} style={{ ...g.btnI, width: 36, height: 36, padding: 0, justifyContent: "center", color: FC_ERR }} onClick={() => { setLogo(null); setOrig(null); }}>
+              <i className="ti ti-trash" aria-hidden="true" style={{ fontSize: 16 }}/>
+            </button>}
+            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" style={{ display: "none" }} onChange={pick}/>
+          </div>
+        </div>
+        {orig && logo && (
+          <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", flexWrap: "wrap" }}>
+            <span aria-hidden="true" style={{ position: "absolute", left: 16, right: 0, top: 0, height: 1, background: BDR }}/>
+            <label htmlFor="logoSize" style={{ fontSize: 15, color: TEXT, minWidth: 70 }}>{en ? "Size" : "Tamaño"}</label>
+            <i className="ti ti-zoom-out" aria-hidden="true" style={{ fontSize: 16, color: TEXT2 }}/>
+            <input id="logoSize" type="range" min="0.4" max="1" step="0.02" value={scale} onChange={e => resize(parseFloat(e.target.value))} style={{ flex: 1, minWidth: 120, accentColor: ACCENT }}/>
+            <i className="ti ti-zoom-in" aria-hidden="true" style={{ fontSize: 16, color: TEXT2 }}/>
+          </div>
+        )}
+        <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", flexWrap: "wrap" }}>
+          <span aria-hidden="true" style={{ position: "absolute", left: 16, right: 0, top: 0, height: 1, background: BDR }}/>
+          <label htmlFor="restName" style={{ fontSize: 15, color: TEXT, minWidth: 70 }}>{en ? "Name" : "Nombre"}</label>
+          <input id="restName" style={{ ...g.inp, flex: 1, minWidth: 160 }} value={name} maxLength={80} onChange={e => setName(e.target.value)} placeholder={en ? "Restaurant name" : "Nombre del restaurante"}/>
+        </div>
+      </div>
+      {changed && (
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
+          <button style={g.btnS} onClick={() => { setName(restaurantName || ""); setLogo(restaurantLogo || null); setOrig(null); }}>{en ? "Cancel" : "Cancelar"}</button>
+          <button style={g.btnP} onClick={save} disabled={saving}>{saving ? (en ? "Saving…" : "Guardando…") : (en ? "Save" : "Guardar")}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Settings() {
-  const { currentUser, setUser, users, setUsers, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, ingredients, restaurantName, plan, setPlan, inventoryDate, setInventoryDate } = useApp();
+  const { currentUser, setUser, users, setUsers, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, ingredients, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate } = useApp();
   const [tab,setTab]=useState("account");
   const [editU,setEd]=useState(null);
   const [addNew,setAN]=useState(false);
@@ -5167,7 +5681,7 @@ function Settings() {
         return (
         <div style={{display:"flex",flexDirection:"column",gap:24,maxWidth:560,width:"100%"}}>
           <div style={{...group,padding:"20px 16px",display:"flex",alignItems:"center",gap:16}}>
-            <div aria-hidden="true" style={{width:64,height:64,borderRadius:"50%",background:ACCENT,color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,fontWeight:600,flexShrink:0,letterSpacing:0.5}}>{currentUser.avatar}</div>
+            <div aria-hidden="true" style={{width:64,height:64,borderRadius:"50%",background:restaurantLogo?SURF:ACCENT,border:restaurantLogo?`1px solid ${BDR}`:"none",overflow:"hidden",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,fontWeight:600,flexShrink:0,letterSpacing:0.5}}>{restaurantLogo?<img src={restaurantLogo} alt="" style={{width:"100%",height:"100%",objectFit:"contain"}}/>:currentUser.avatar}</div>
             <div style={{minWidth:0,flex:1}}>
               <div style={{fontSize:20,fontWeight:600,color:TEXT,lineHeight:1.2}}>{currentUser.name}</div>
               <div style={{fontSize:14,color:TEXT2,marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{currentUser.email}</div>
@@ -5177,6 +5691,8 @@ function Settings() {
               </div>
             </div>
           </div>
+
+          {isAdmin&&<RestaurantProfile/>}
 
           <div>
             <h2 style={{...secHead,fontWeight:400}}>{lang==="en"?"Permissions":"Permisos"}</h2>
@@ -5736,6 +6252,7 @@ export default function App() {
   const [shoppingSubmitted, setShoppingSubmitted] = useState(false);
   const [shoppingSubmittedBy, setShoppingSubmittedBy] = useState("");
   const [restaurantName, setRestaurantName] = useState("");
+  const [restaurantLogo, setRestaurantLogo] = useState(null);
   const [plan, setPlan] = useState("trial"); // "trial" | "starter" | "pro"
   const [inventoryDate, setInventoryDate] = useState(""); // YYYY-MM-DD
   const [page,        setPage]        = useState("dashboard");
@@ -5792,9 +6309,11 @@ export default function App() {
           setShoppingSubmittedBy(subRes.data.shopping_submitted_by||"");
         }
         // Load restaurant name + plan
-        const restRes = await supabase.from("restaurants").select("name,plan").eq("id", rid).single();
+        let restRes = await supabase.from("restaurants").select("name,plan,logo").eq("id", rid).single();
+        if (restRes.error) restRes = await supabase.from("restaurants").select("name,plan").eq("id", rid).single();
         if (!restRes.error && restRes.data) {
           setRestaurantName(restRes.data.name || "");
+          setRestaurantLogo(restRes.data.logo || null);
           setPlan(restRes.data.plan || "trial");
         }
       } catch (e) {
@@ -5817,7 +6336,7 @@ export default function App() {
   const canAccess = (id) => !currentUser ? false : currentUser.role==="admin" ? true : !!currentUser.permissions[id];
   const canEdit   = (id) => !currentUser ? false : currentUser.role==="admin" ? true : currentUser.permissions[id]==="edit";
 
-  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, plan, setPlan, inventoryDate, setInventoryDate };
+  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate };
 
   const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales:<Sales/>, settings:<Settings/> };
   const visibleNav = [...NAV.filter(n=>canAccess(n.id)), { id:"settings", icon:"ti-settings", es:"Configuración", en:"Settings" }];
@@ -5875,8 +6394,8 @@ export default function App() {
             {!isMobile && <div style={{ width:240, background:"#F7F7FA", borderRight:`1px solid ${BDR}`, display:"flex", flexDirection:"column", flexShrink:0, position:"sticky", top:0, height:"100vh", overflowY:"auto" }}>
               {/* Logo area */}
               <div style={{ display:"flex", alignItems:"center", gap:10, padding:"14px 16px", borderBottom:`1px solid ${BDR}` }}>
-                <div style={{ width:36, height:36, flexShrink:0 }}>
-                  <img src="/knives-logo.png" alt="CC" style={{ width:"100%", height:"100%", objectFit:"contain" }}/>
+                <div style={{ width:36, height:36, flexShrink:0, borderRadius:restaurantLogo?"50%":0, overflow:"hidden", background:restaurantLogo?SURF:"transparent", border:restaurantLogo?`1px solid ${BDR}`:"none" }}>
+                  <img src={restaurantLogo || "/knives-logo.png"} alt={restaurantLogo ? restaurantName : "ChefCost"} style={{ width:"100%", height:"100%", objectFit:"contain" }}/>
                 </div>
                 <div style={{ lineHeight:1.2, minWidth:0 }}>
                   <div style={{ fontSize:13, fontWeight:700, color:TEXT }}>ChefCost</div>
@@ -5900,7 +6419,7 @@ export default function App() {
               </div>
               {/* User footer */}
               <div style={{ padding:"10px 14px", borderTop:`1px solid ${BDR}`, display:"flex", alignItems:"center", gap:10, cursor:"pointer" }} onClick={()=>setPage("settings")}>
-                <div style={g.avt(ROLE_COLORS[currentUser.role]||TEXT2)}>{currentUser.avatar}</div>
+                <div style={{...g.avt(ROLE_COLORS[currentUser.role]||TEXT2),...(restaurantLogo?{background:SURF,border:`1px solid ${BDR}`,overflow:"hidden"}:{})}}>{restaurantLogo?<img src={restaurantLogo} alt="" style={{width:"100%",height:"100%",objectFit:"contain"}}/>:currentUser.avatar}</div>
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ fontSize:12, fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", color:TEXT }}>{currentUser.name}</div>
                   <span style={{ fontSize:12, color:TEXT2 }}>{({admin:{es:"Administrador",en:"Administrator"},chef:{es:"Chef",en:"Chef"},employee:{es:"Empleado",en:"Employee"}}[currentUser.role]||{es:currentUser.role,en:currentUser.role})[lang==="en"?"en":"es"]}</span>
@@ -5913,8 +6432,8 @@ export default function App() {
               {/* Header */}
               <div style={{ padding:isMobile?"10px 16px":"11px 22px", borderBottom:`1px solid ${BDR}`, display:"flex", alignItems:"center", gap:12, background:"rgba(249,249,249,0.94)", backdropFilter:"saturate(180%) blur(20px)", WebkitBackdropFilter:"saturate(180%) blur(20px)", position:"sticky", top:0, zIndex:10 }}>
                 {isMobile&&(
-                  <div style={{ width:30, height:30, flexShrink:0 }}>
-                    <img src="/knives-logo.png" alt="CC" style={{ width:"100%", height:"100%", objectFit:"contain" }}/>
+                  <div style={{ width:30, height:30, flexShrink:0, borderRadius:restaurantLogo?"50%":0, overflow:"hidden", background:restaurantLogo?SURF:"transparent", border:restaurantLogo?`1px solid ${BDR}`:"none" }}>
+                    <img src={restaurantLogo || "/knives-logo.png"} alt={restaurantLogo ? restaurantName : "ChefCost"} style={{ width:"100%", height:"100%", objectFit:"contain" }}/>
                   </div>
                 )}
                 <span style={{ fontSize:17, fontWeight:600, color:TEXT, flex:1 }}>
@@ -5929,7 +6448,7 @@ export default function App() {
                   {!isMobile&&<span style={{ fontSize:11, color:TEXT2 }}>
                     <i className="ti ti-calendar" style={{ fontSize:12, verticalAlign:-1, marginRight:4 }}/>{new Date().toLocaleDateString(lang==="es"?"es-ES":"en-US",{month:"long",year:"numeric"})}
                   </span>}
-                  {isMobile&&<div style={{ width:32, height:32, borderRadius:"50%", background:`${ROLE_COLORS[currentUser.role]}15`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:12, fontWeight:700, color:ROLE_COLORS[currentUser.role], cursor:"pointer", border:`1px solid ${ROLE_COLORS[currentUser.role]}30` }} onClick={()=>setPage("settings")}>{currentUser.avatar}</div>}
+                  {isMobile&&<div style={{ width:32, height:32, borderRadius:"50%", background:`${ROLE_COLORS[currentUser.role]}15`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:12, fontWeight:700, color:ROLE_COLORS[currentUser.role], cursor:"pointer", border:`1px solid ${ROLE_COLORS[currentUser.role]}30`, ...(restaurantLogo?{background:SURF,border:`1px solid ${BDR}`,overflow:"hidden"}:{}) }} onClick={()=>setPage("settings")}>{restaurantLogo?<img src={restaurantLogo} alt="" style={{width:"100%",height:"100%",objectFit:"contain"}}/>:currentUser.avatar}</div>}
                 </div>
               </div>
 
