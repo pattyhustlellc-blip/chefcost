@@ -5991,7 +5991,7 @@ function Settings() {
               : ["Everything in Basic","Unlimited invoice scanning","Sales: upload your POS report","Real and theoretical food cost by period","Menu engineering","Price-rise alerts","Unlimited team members"],
           },
         ];
-        const upgradeMsg = es?"¡Pago próximamente! Escríbenos a hello@chefcost.app para mejorar tu plan.":"Payment coming soon! Contact us at hello@chefcost.app to upgrade.";
+        const upgradeMsg = es?"¡Pago próximamente! Escríbenos a soporte@chefcostapp.com para mejorar tu plan.":"Payment coming soon! Contact us at soporte@chefcostapp.com to upgrade.";
         return (
           <div style={PAGE}>
             <div>
@@ -6091,7 +6091,7 @@ function Settings() {
                   <button style={{...g.btnS,minHeight:36,padding:"6px 14px"}} onClick={()=>alert(es?"¡Te avisamos cuando el KDS esté listo!":"We'll let you know when KDS is ready!")}><i className="ti ti-bell" aria-hidden="true"/>{es?"Avisarme":"Notify me"}</button>
                 </div>
               </div>
-              <p style={{...FOOT,textAlign:"center"}}>{es?"¿Preguntas sobre tu plan? ":"Questions about your plan? "}<b style={{color:TEXT}}>hello@chefcost.app</b></p>
+              <p style={{...FOOT,textAlign:"center"}}>{es?"¿Preguntas sobre tu plan? ":"Questions about your plan? "}<b style={{color:TEXT}}>soporte@chefcostapp.com</b></p>
             </div>
           </div>
         );
