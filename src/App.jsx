@@ -4880,7 +4880,7 @@ const ME_CLASSES = {
            tipEn: "Sell little and earn little. Consider removing or reworking them." },
 };
 
-function MenuEngineering({ report, money, isMobile }) {
+function MenuEngineering({ report, money, isMobile, fc }) {
   const { lang, currentUser, recipes, ingredients } = useApp();
   const en = lang === "en";
   const rid = currentUser?.restaurant_id;
@@ -4943,6 +4943,31 @@ function MenuEngineering({ report, money, isMobile }) {
   });
   rows.sort((a, b) => b.cm * b.qty - a.cm * a.qty);
 
+  // ── Theoretical vs real food cost ──
+  // Theoretical = what the linked dishes should have cost by their recipes (current recipe costs),
+  // as a share of what those same dishes sold for. Real = the period's food cost from inventory + invoices.
+  const costed = rowsAll.filter(r => r.cost > 0 && r.qty > 0);
+  const theoCost = costed.reduce((s, r) => s + r.cost * r.qty, 0);
+  const theoNet = costed.reduce((s, r) => s + r.net, 0);
+  const theoPct = theoNet > 0 ? (theoCost / theoNet) * 100 : null;
+  const reportNet = parseFloat(report.net_sales) || items.reduce((s, it) => s + (parseFloat(it.net) || 0), 0);
+  const coverage = reportNet > 0 ? theoNet / reportNet : 0;
+  const realPct = fc && fc.pct != null ? fc.pct : null;
+  const gapPts = theoPct != null && realPct != null ? realPct - theoPct : null;
+  const gapMoney = gapPts != null && fc ? (gapPts / 100) * fc.net : null;
+  const gapLevel = gapPts == null ? null : coverage < 0.6 ? "low" : gapPts <= 2 ? "ok" : gapPts <= 5 ? "warn" : "bad";
+  const GAP = {
+    low:  { color: TEXT2,   icon: "ti-link-off", es: "Faltan platos por enlazar", en: "Too few dishes linked",
+            tipEs: `Solo el ${(coverage * 100).toFixed(0)}% de tus ventas está enlazado a recetas, y el real incluye todo lo que compraste. Enlaza más artículos antes de sacar conclusiones de esta diferencia.`,
+            tipEn: `Only ${(coverage * 100).toFixed(0)}% of your sales is linked to recipes, and the real number includes everything you bought. Link more items before drawing conclusions from this gap.` },
+    ok:   { color: FC_OK,   icon: "ti-circle-check", es: "Muy bien", en: "On track",
+            tipEs: "Lo que gastaste está muy cerca de lo que dicen tus recetas.", tipEn: "What you spent is very close to what your recipes say." },
+    warn: { color: FC_WARN, icon: "ti-alert-triangle", es: "Revisar", en: "Check it",
+            tipEs: "Se está yendo algo de dinero. Revisa porciones, desperdicio y que las recetas estén al día.", tipEn: "Some money is slipping. Check portions, waste and that recipes are up to date." },
+    bad:  { color: FC_ERR,  icon: "ti-alert-octagon", es: "Alto", en: "High",
+            tipEs: "Gastas bastante más de lo que dicen tus recetas: porciones grandes, desperdicio sin anotar, robo, errores de inventario o recetas incompletas.", tipEn: "You spend well above what your recipes say: large portions, unlogged waste, theft, inventory errors or incomplete recipes." },
+  };
+
   async function setLink(name, value) {
     const k = normPos(name);
     const rec = value === "ignore" ? { recipe_id: null, ignored: true } : value ? { recipe_id: value, ignored: false } : null;
@@ -4966,7 +4991,68 @@ function MenuEngineering({ report, money, isMobile }) {
   };
   const linkedCount = lines.length - unlinked.length;
 
+  const barMax = Math.max(35, (theoPct || 0) * 1.15, (realPct || 0) * 1.15);
+  const bar = (label, sub, pct, color) => (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+        <span style={{ fontSize: 14, color: TEXT, flex: 1 }}>{label} <span style={{ fontSize: 12, color: TEXT2 }}>{sub}</span></span>
+        <span style={{ fontSize: 22, fontWeight: 700, color: TEXT }}>{pct == null ? "—" : `${pct.toFixed(1)}%`}</span>
+      </div>
+      <div style={{ position: "relative", height: 10, background: SURF2, borderRadius: 99 }}>
+        {pct != null && <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${Math.min(100, (pct / barMax) * 100)}%`, background: color, borderRadius: 99 }}/>}
+        <div title={en ? "Target 30%" : "Meta 30%"} style={{ position: "absolute", left: `${(30 / barMax) * 100}%`, top: -3, bottom: -3, width: 2, background: TEXT2, opacity: 0.5, borderRadius: 1 }}/>
+      </div>
+    </div>
+  );
+
   return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+      {theoPct != null && (
+        <div>
+          <h2 style={secHead}>{en ? "Theoretical vs real food cost" : "Food cost teórico contra real"}</h2>
+          <div style={{ ...group, padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
+            {bar(en ? "Theoretical" : "Teórico", en ? "· what your recipes say" : "· lo que dicen tus recetas", theoPct, "#8E8E93")}
+            {bar(fc && !fc.complete ? (en ? "Real (estimate)" : "Real (estimado)") : (en ? "Real" : "Real"), en ? "· inventory + invoices" : "· inventario + facturas", realPct, realPct == null ? TEXT2 : realPct <= 30 ? FC_OK : realPct <= 40 ? FC_WARN : FC_ERR)}
+            <div style={{ fontSize: 11, color: TEXT2, marginTop: -6 }}>{en ? "The gray tick marks the 30% target." : "La rayita gris marca la meta de 30%."}</div>
+            {gapPts != null && (
+              <div style={{ borderTop: `1px solid ${BDR}`, paddingTop: 12, display: "flex", gap: 12, alignItems: "flex-start" }}>
+                <i className={`ti ${GAP[gapLevel].icon}`} aria-hidden="true" style={{ fontSize: 22, color: GAP[gapLevel].color, marginTop: 1 }}/>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 15, fontWeight: 600, color: TEXT }}>
+                    <span style={{ color: GAP[gapLevel].color }}>{en ? GAP[gapLevel].en : GAP[gapLevel].es}</span>
+                    {" · "}
+                    {gapPts >= 0
+                      ? (en ? `${gapPts.toFixed(1)} points above, about ${money(gapMoney)} this period` : `${gapPts.toFixed(1)} puntos por encima, unos ${money(gapMoney)} en el período`)
+                      : (en ? `${Math.abs(gapPts).toFixed(1)} points below the theoretical` : `${Math.abs(gapPts).toFixed(1)} puntos por debajo del teórico`)}
+                  </div>
+                  <div style={{ fontSize: 13, color: TEXT2, lineHeight: 1.5, marginTop: 2 }}>
+                    {gapPts >= 0 || gapLevel === "low" ? (en ? GAP[gapLevel].tipEn : GAP[gapLevel].tipEs)
+                      : (en ? "Real below theoretical usually means a missing invoice, an inventory count that is too high, or recipes that use more than you really serve."
+                            : "Real por debajo del teórico suele significar una factura que falta, un conteo de inventario alto, o recetas que llevan más de lo que de verdad sirves.")}
+                  </div>
+                </div>
+              </div>
+            )}
+            {realPct == null && <div style={{ fontSize: 13, color: TEXT2 }}>{en ? "Add invoices or inventory counts for this period to compare." : "Agrega facturas o conteos de inventario de este período para comparar."}</div>}
+          </div>
+          <div style={{ fontSize: 12, color: TEXT2, lineHeight: 1.5, margin: "8px 16px 0" }}>
+            {en
+              ? `Theoretical: ${money(theoCost)} of recipe cost for ${money(theoNet)} of dishes sold, using today's recipe costs. Based on ${costed.length} linked ${costed.length === 1 ? "dish" : "dishes"}, ${(coverage * 100).toFixed(0)}% of the period's sales.`
+              : `Teórico: ${money(theoCost)} de costo de recetas por ${money(theoNet)} en platos vendidos, con los costos de hoy de tus recetas. Basado en ${costed.length} ${costed.length === 1 ? "plato enlazado" : "platos enlazados"}, el ${(coverage * 100).toFixed(0)}% de las ventas del período.`}
+          </div>
+          {(coverage < 0.9 || (fc && !fc.complete) || (fc && fc.invs.length === 0)) && (
+            <div style={{ fontSize: 12, color: FC_WARN, margin: "6px 16px 0", display: "flex", gap: 6, alignItems: "flex-start", lineHeight: 1.5 }}>
+              <i className="ti ti-alert-triangle" aria-hidden="true" style={{ marginTop: 2 }}/>
+              <span>{[
+                coverage < 0.9 ? (en ? "Link the remaining sold items for a more exact theoretical." : "Enlaza los artículos que faltan para un teórico más exacto.") : null,
+                fc && fc.invs.length === 0 ? (en ? "There are no invoices in this period, so the real number is too low." : "No hay facturas en este período, así que el real sale demasiado bajo.") : null,
+                fc && !fc.complete ? (en ? "Without an opening and a closing inventory count, the real number is only an estimate." : "Sin conteo de inventario al inicio y al final, el real es solo un estimado.") : null,
+              ].filter(Boolean).join(" ")}</span>
+            </div>
+          )}
+        </div>
+      )}
+
     <div>
       <h2 style={secHead}>{en ? "Menu engineering" : "Ingeniería de menú"}</h2>
 
@@ -5096,6 +5182,7 @@ function MenuEngineering({ report, money, isMobile }) {
           </div>
         )}
       </>)}
+    </div>
     </div>
   );
 }
@@ -5453,7 +5540,7 @@ function Sales() {
       )}
 
       {/* ── Menu engineering ── */}
-      {sel && Array.isArray(sel.items) && sel.items.length > 0 && <MenuEngineering key={sel.id} report={sel} money={money} isMobile={isMobile}/>}
+      {sel && Array.isArray(sel.items) && sel.items.length > 0 && <MenuEngineering key={sel.id} report={sel} money={money} isMobile={isMobile} fc={fc}/>}
 
       {/* ── Saved periods ── */}
       {!missingTable && (
