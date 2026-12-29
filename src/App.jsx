@@ -5729,6 +5729,7 @@ function Settings() {
     ...(currentUser.role==="admin"?[{id:"users",label:t("users",lang),icon:"ti-users"}]:[]),
     ...(currentUser.role==="admin"?[{id:"billing",label:lang==="en"?"Billing":"Suscripción",icon:"ti-credit-card"}]:[]),
   ];
+  const [billYearly,setBillYearly]=useState(false);
   const atUserLimit = (plan==="trial"||plan==="starter") && users.length >= 3;
   // iOS grouped-list styles shared by the Settings tabs
   const SEC  = {fontSize:13,fontWeight:400,color:TEXT2,textTransform:"uppercase",letterSpacing:0.3,margin:"0 0 6px 16px"};
@@ -5972,21 +5973,22 @@ function Settings() {
 
       {tab==="billing"&&currentUser.role==="admin"&&(()=>{
         const es = lang==="es";
-        const PLAN_LABEL = { trial: es?"Prueba gratuita":"Free trial", starter: "Starter", pro: "Pro" };
+        // Plan ids stay "starter" / "pro" in the database; only the names shown change.
+        const PLAN_LABEL = { trial: es?"Prueba gratuita":"Free trial", starter: es?"Básico":"Basic", pro: "Premium" };
         const TIERS = [
           {
-            id:"starter", name:"Starter", price:"$19", period:es?"/mes":"/month",
-            tagline: es?"Para cocinas pequeñas que quieren controlar su costo":"For small kitchens getting serious about food cost",
+            id:"starter", name:es?"Básico":"Basic", monthly:39, yearly:390,
+            tagline: es?"Para controlar el costo de tus recetas y tu inventario":"Control your recipe costs and inventory",
             features: es
-              ? ["Hasta 3 miembros del equipo","Ingredientes y recetas ilimitados","Calculadora de costos con % merma","Fichas técnicas en PDF","Exportar a Excel (ingredientes y recetas)","Dashboard con alertas de costo","Gráficas de tendencia de precios","Motor de precio sugerido","Seguimiento de objetivo de costo"]
-              : ["Up to 3 team members","Unlimited ingredients & recipes","Cost calculator with waste %","PDF recipe cards","Excel export (ingredients & recipes)","Dashboard with cost alerts","Price trend sparklines","Suggested pricing engine","Food cost target tracking"],
+              ? ["Ingredientes, recetas y sub-recetas ilimitados","Costo por porción con % de merma","Inventario y registro de mermas","Escáner de facturas con IA: hasta 20 al mes","Fichas de receta en PDF y exportar a Excel","Hasta 3 miembros del equipo"]
+              : ["Unlimited ingredients, recipes and sub-recipes","Cost per portion with waste %","Inventory counts and waste log","AI invoice scanner: up to 20 a month","PDF recipe cards and Excel export","Up to 3 team members"],
           },
           {
-            id:"pro", name:"Pro", price:"$49", period:es?"/mes":"/month",
-            tagline: es?"Para restaurantes con varios locales y equipos grandes":"For multi-location restaurants & larger teams",
+            id:"pro", name:"Premium", monthly:69, yearly:690,
+            tagline: es?"Para ver tu food cost real y ganar más por plato":"See your real food cost and earn more per dish",
             features: es
-              ? ["Miembros del equipo ilimitados","Todo lo de Starter","Escáner de facturas (entrada de costos con IA)","Conteos e inventarios valorados","Registro de desperdicio y reportes","Lista de compras con separación por proveedor","Seguimiento de cuentas por pagar","Integración KDS (próximamente)"]
-              : ["Unlimited team members","Everything in Starter","Invoice scanner (AI cost entry)","Inventory counts & valuation","Waste log & reporting","Shopping list with supplier split","Accounts payable tracker","KDS integration (coming soon)"],
+              ? ["Todo lo del plan Básico","Escáner de facturas sin límite","Ventas: sube el reporte de tu POS","Food cost real y teórico por período","Ingeniería de menú","Alertas de subida de precios","Miembros del equipo ilimitados"]
+              : ["Everything in Basic","Unlimited invoice scanning","Sales: upload your POS report","Real and theoretical food cost by period","Menu engineering","Price-rise alerts","Unlimited team members"],
           },
         ];
         const upgradeMsg = es?"¡Pago próximamente! Escríbenos a hello@chefcost.app para mejorar tu plan.":"Payment coming soon! Contact us at hello@chefcost.app to upgrade.";
@@ -6004,10 +6006,10 @@ function Settings() {
                     </div>
                     <div style={{fontSize:13,color:TEXT2,marginTop:2,lineHeight:1.4}}>
                       {plan==="trial"
-                        ? (es?"Estás en la prueba gratuita. Mejora tu plan para desbloquear todo.":"You're on the free trial. Upgrade to unlock all features.")
+                        ? (es?"Prueba gratuita de 14 días con todo lo de Premium. Elige un plan para seguir.":"14-day free trial with everything in Premium. Pick a plan to continue.")
                         : plan==="starter"
-                        ? (es?"Hasta 3 miembros · Todas las funciones Starter.":"Up to 3 team members · All Starter features.")
-                        : (es?"Miembros ilimitados · Todas las funciones Pro.":"Unlimited members · All Pro features.")}
+                        ? (es?"Hasta 3 miembros · Todas las funciones del plan Básico.":"Up to 3 team members · All Basic features.")
+                        : (es?"Miembros ilimitados · Todas las funciones Premium.":"Unlimited members · All Premium features.")}
                     </div>
                   </div>
                 </div>
@@ -6027,7 +6029,15 @@ function Settings() {
             </div>
 
             <div>
-              <h2 style={SEC}>{es?"Planes":"Plans"}</h2>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",marginBottom:8}}>
+                <h2 style={{...SEC,margin:0}}>{es?"Planes":"Plans"}</h2>
+                <div role="group" aria-label={es?"Forma de pago":"Billing period"} style={{display:"inline-flex",background:"#E5E5EA",borderRadius:9,padding:2}}>
+                  {[[false,es?"Mensual":"Monthly"],[true,es?"Anual · 2 meses gratis":"Yearly · 2 months free"]].map(([y,l])=>(
+                    <button key={String(y)} aria-pressed={billYearly===y} onClick={()=>setBillYearly(y)}
+                      style={{border:"none",cursor:"pointer",borderRadius:7,padding:"6px 12px",fontSize:13,fontWeight:billYearly===y?600:500,background:billYearly===y?SURF:"transparent",color:TEXT,boxShadow:billYearly===y?"0 1px 2px rgba(0,0,0,0.12)":"none",fontFamily:"inherit"}}>{l}</button>
+                  ))}
+                </div>
+              </div>
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:12}}>
                 {TIERS.map(tier=>{
                   const isCurrent = plan===tier.id;
@@ -6039,9 +6049,10 @@ function Settings() {
                           {isCurrent&&<span style={{fontSize:11,fontWeight:600,color:"#fff",background:ACCENT,padding:"2px 8px",borderRadius:99}}>{es?"Tu plan":"Your plan"}</span>}
                         </div>
                         <div style={{display:"flex",alignItems:"baseline",gap:2,margin:"6px 0 4px"}}>
-                          <span style={{fontSize:32,fontWeight:700,color:TEXT,letterSpacing:-0.5}}>{tier.price}</span>
-                          <span style={{fontSize:13,color:TEXT2}}>{tier.period}</span>
+                          <span style={{fontSize:32,fontWeight:700,color:TEXT,letterSpacing:-0.5}}>${billYearly?tier.yearly:tier.monthly}</span>
+                          <span style={{fontSize:13,color:TEXT2}}>{billYearly?(es?"/año":"/year"):(es?"/mes":"/month")}</span>
                         </div>
+                        {billYearly&&<div style={{fontSize:12,color:FC_OK,fontWeight:600,marginBottom:4}}>{es?`Equivale a $${(tier.yearly/12).toFixed(2)}/mes · ahorras $${tier.monthly*12-tier.yearly}`:`Works out to $${(tier.yearly/12).toFixed(2)}/month · save $${tier.monthly*12-tier.yearly}`}</div>}
                         <div style={{fontSize:13,color:TEXT2,lineHeight:1.4}}>{tier.tagline}</div>
                       </div>
                       <ul style={{listStyle:"none",margin:0,padding:"12px 18px",borderTop:`1px solid ${BDR}`,flex:1,display:"flex",flexDirection:"column",gap:8}}>
@@ -6058,7 +6069,9 @@ function Settings() {
                       <div style={{padding:"12px 18px 16px"}}>
                         {isCurrent
                           ? <div style={{fontSize:13,color:TEXT2,textAlign:"center",padding:"8px 0"}}><i className="ti ti-check" aria-hidden="true" style={{color:FC_OK,marginRight:4}}/>{es?"Este es tu plan actual":"This is your current plan"}</div>
-                          : <button style={{...g.btnP,width:"100%",justifyContent:"center"}} onClick={()=>alert(upgradeMsg)}><i className="ti ti-arrow-up" aria-hidden="true"/>{es?`Mejorar a ${tier.name}`:`Upgrade to ${tier.name}`}</button>}
+                          : <button style={{...(tier.id==="starter"&&plan==="pro"?g.btnS:g.btnP),width:"100%",justifyContent:"center"}} onClick={()=>alert(upgradeMsg)}>{tier.id==="starter"&&plan==="pro"
+                              ? <>{es?`Cambiar a ${tier.name}`:`Switch to ${tier.name}`}</>
+                              : <><i className="ti ti-arrow-up" aria-hidden="true"/>{es?`Mejorar a ${tier.name}`:`Upgrade to ${tier.name}`}</>}</button>}
                       </div>
                     </div>
                   );
