@@ -5342,22 +5342,22 @@ function Sales() {
 
 // Admins edit their restaurant's name and logo. Goes through update_my_restaurant() (SQL 10),
 // which can change only those two fields, never the plan.
-function shrinkLogo(file) {
+// Draws the logo centered on a 200x200 canvas at `scale` of the circle, so nothing is cut by the round frame.
+function renderLogo(src, scale) {
   return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
       const S = 200, c = document.createElement("canvas");
       c.width = S; c.height = S;
-      const k = Math.min(S / img.width, S / img.height), w = img.width * k, h = img.height * k;
+      const k = (S * scale) / Math.max(img.width, img.height), w = img.width * k, h = img.height * k;
       c.getContext("2d").drawImage(img, (S - w) / 2, (S - h) / 2, w, h);
-      URL.revokeObjectURL(url);
       resolve(c.toDataURL("image/png"));
     };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };
-    img.src = url;
+    img.onerror = () => reject(new Error("bad image"));
+    img.src = src;
   });
 }
+const readAsDataURL = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
 
 function RestaurantProfile() {
   const { lang, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo } = useApp();
@@ -5366,6 +5366,8 @@ function RestaurantProfile() {
   const [name, setName] = useState(restaurantName || "");
   const [logo, setLogo] = useState(restaurantLogo || null);
   const [saving, setSaving] = useState(false);
+  const [orig, setOrig] = useState(null);     // the uploaded picture, kept to redraw at another size
+  const [scale, setScale] = useState(0.8);
   const fileRef = useRef(null);
   const changed = name.trim() !== (restaurantName || "") || logo !== (restaurantLogo || null);
   const group = { background: SURF, borderRadius: 12, overflow: "hidden", border: `1px solid ${BDR}` };
@@ -5376,8 +5378,12 @@ function RestaurantProfile() {
     e.target.value = "";
     if (!f) return;
     if (!/^image\//.test(f.type)) { alert(en ? "Choose an image file (PNG or JPG)." : "Elige un archivo de imagen (PNG o JPG)."); return; }
-    try { setLogo(await shrinkLogo(f)); }
+    try { const src = await readAsDataURL(f); setOrig(src); setScale(0.8); setLogo(await renderLogo(src, 0.8)); }
     catch (err) { alert(en ? "Could not read that image." : "No se pudo leer esa imagen."); }
+  }
+  async function resize(v) {
+    setScale(v);
+    if (orig) { try { setLogo(await renderLogo(orig, v)); } catch (e) {} }
   }
 
   async function save() {
@@ -5391,7 +5397,7 @@ function RestaurantProfile() {
         : (en ? "Could not save: " : "No se pudo guardar: ") + error.message);
       return;
     }
-    setRestaurantName(name.trim()); setRestaurantLogo(logo);
+    setRestaurantName(name.trim()); setRestaurantLogo(logo); setOrig(null);
     showToast(en ? "Restaurant saved" : "Restaurante guardado");
   }
 
@@ -5411,12 +5417,21 @@ function RestaurantProfile() {
             <button style={{ ...g.btnS, minHeight: 36, padding: "6px 14px" }} onClick={() => fileRef.current?.click()}>
               <i className="ti ti-upload" aria-hidden="true"/>{logo ? (en ? "Change" : "Cambiar") : (en ? "Upload" : "Subir")}
             </button>
-            {logo && <button aria-label={en ? "Remove logo" : "Quitar logo"} title={en ? "Remove logo" : "Quitar logo"} style={{ ...g.btnI, width: 36, height: 36, padding: 0, justifyContent: "center", color: FC_ERR }} onClick={() => setLogo(null)}>
+            {logo && <button aria-label={en ? "Remove logo" : "Quitar logo"} title={en ? "Remove logo" : "Quitar logo"} style={{ ...g.btnI, width: 36, height: 36, padding: 0, justifyContent: "center", color: FC_ERR }} onClick={() => { setLogo(null); setOrig(null); }}>
               <i className="ti ti-trash" aria-hidden="true" style={{ fontSize: 16 }}/>
             </button>}
             <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" style={{ display: "none" }} onChange={pick}/>
           </div>
         </div>
+        {orig && logo && (
+          <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", flexWrap: "wrap" }}>
+            <span aria-hidden="true" style={{ position: "absolute", left: 16, right: 0, top: 0, height: 1, background: BDR }}/>
+            <label htmlFor="logoSize" style={{ fontSize: 15, color: TEXT, minWidth: 70 }}>{en ? "Size" : "Tamaño"}</label>
+            <i className="ti ti-zoom-out" aria-hidden="true" style={{ fontSize: 16, color: TEXT2 }}/>
+            <input id="logoSize" type="range" min="0.4" max="1" step="0.02" value={scale} onChange={e => resize(parseFloat(e.target.value))} style={{ flex: 1, minWidth: 120, accentColor: ACCENT }}/>
+            <i className="ti ti-zoom-in" aria-hidden="true" style={{ fontSize: 16, color: TEXT2 }}/>
+          </div>
+        )}
         <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", flexWrap: "wrap" }}>
           <span aria-hidden="true" style={{ position: "absolute", left: 16, right: 0, top: 0, height: 1, background: BDR }}/>
           <label htmlFor="restName" style={{ fontSize: 15, color: TEXT, minWidth: 70 }}>{en ? "Name" : "Nombre"}</label>
@@ -5425,7 +5440,7 @@ function RestaurantProfile() {
       </div>
       {changed && (
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
-          <button style={g.btnS} onClick={() => { setName(restaurantName || ""); setLogo(restaurantLogo || null); }}>{en ? "Cancel" : "Cancelar"}</button>
+          <button style={g.btnS} onClick={() => { setName(restaurantName || ""); setLogo(restaurantLogo || null); setOrig(null); }}>{en ? "Cancel" : "Cancelar"}</button>
           <button style={g.btnP} onClick={save} disabled={saving}>{saving ? (en ? "Saving…" : "Guardando…") : (en ? "Save" : "Guardar")}</button>
         </div>
       )}
@@ -5510,7 +5525,7 @@ function Settings() {
         return (
         <div style={{display:"flex",flexDirection:"column",gap:24,maxWidth:560,width:"100%"}}>
           <div style={{...group,padding:"20px 16px",display:"flex",alignItems:"center",gap:16}}>
-            <div aria-hidden="true" style={{width:64,height:64,borderRadius:"50%",background:ACCENT,color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,fontWeight:600,flexShrink:0,letterSpacing:0.5}}>{currentUser.avatar}</div>
+            <div aria-hidden="true" style={{width:64,height:64,borderRadius:"50%",background:restaurantLogo?SURF:ACCENT,border:restaurantLogo?`1px solid ${BDR}`:"none",overflow:"hidden",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,fontWeight:600,flexShrink:0,letterSpacing:0.5}}>{restaurantLogo?<img src={restaurantLogo} alt="" style={{width:"100%",height:"100%",objectFit:"contain"}}/>:currentUser.avatar}</div>
             <div style={{minWidth:0,flex:1}}>
               <div style={{fontSize:20,fontWeight:600,color:TEXT,lineHeight:1.2}}>{currentUser.name}</div>
               <div style={{fontSize:14,color:TEXT2,marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{currentUser.email}</div>
@@ -6248,7 +6263,7 @@ export default function App() {
               </div>
               {/* User footer */}
               <div style={{ padding:"10px 14px", borderTop:`1px solid ${BDR}`, display:"flex", alignItems:"center", gap:10, cursor:"pointer" }} onClick={()=>setPage("settings")}>
-                <div style={g.avt(ROLE_COLORS[currentUser.role]||TEXT2)}>{currentUser.avatar}</div>
+                <div style={{...g.avt(ROLE_COLORS[currentUser.role]||TEXT2),...(restaurantLogo?{background:SURF,border:`1px solid ${BDR}`,overflow:"hidden"}:{})}}>{restaurantLogo?<img src={restaurantLogo} alt="" style={{width:"100%",height:"100%",objectFit:"contain"}}/>:currentUser.avatar}</div>
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ fontSize:12, fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", color:TEXT }}>{currentUser.name}</div>
                   <span style={{ fontSize:12, color:TEXT2 }}>{({admin:{es:"Administrador",en:"Administrator"},chef:{es:"Chef",en:"Chef"},employee:{es:"Empleado",en:"Employee"}}[currentUser.role]||{es:currentUser.role,en:currentUser.role})[lang==="en"?"en":"es"]}</span>
@@ -6277,7 +6292,7 @@ export default function App() {
                   {!isMobile&&<span style={{ fontSize:11, color:TEXT2 }}>
                     <i className="ti ti-calendar" style={{ fontSize:12, verticalAlign:-1, marginRight:4 }}/>{new Date().toLocaleDateString(lang==="es"?"es-ES":"en-US",{month:"long",year:"numeric"})}
                   </span>}
-                  {isMobile&&<div style={{ width:32, height:32, borderRadius:"50%", background:`${ROLE_COLORS[currentUser.role]}15`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:12, fontWeight:700, color:ROLE_COLORS[currentUser.role], cursor:"pointer", border:`1px solid ${ROLE_COLORS[currentUser.role]}30` }} onClick={()=>setPage("settings")}>{currentUser.avatar}</div>}
+                  {isMobile&&<div style={{ width:32, height:32, borderRadius:"50%", background:`${ROLE_COLORS[currentUser.role]}15`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:12, fontWeight:700, color:ROLE_COLORS[currentUser.role], cursor:"pointer", border:`1px solid ${ROLE_COLORS[currentUser.role]}30`, ...(restaurantLogo?{background:SURF,border:`1px solid ${BDR}`,overflow:"hidden"}:{}) }} onClick={()=>setPage("settings")}>{restaurantLogo?<img src={restaurantLogo} alt="" style={{width:"100%",height:"100%",objectFit:"contain"}}/>:currentUser.avatar}</div>}
                 </div>
               </div>
 
