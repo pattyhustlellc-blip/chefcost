@@ -1477,36 +1477,177 @@ function Dashboard() {
 }
 
 // ─── INGREDIENTS ─────────────────────────────────────────────────────────────
-function PriceSparkline({ ingredient }) {
-  // Build points from price_history JSON + current price
+// Recorded prices of an ingredient, oldest first. Each history entry is a price ChefCost saw on
+// that date (when the ingredient was edited or an invoice updated it); the current price is today's.
+function priceHistoryPoints(ingredient) {
   let history = [];
-  try { history = JSON.parse(ingredient.price_history||"[]"); } catch(e) { history=[]; }
+  try { history = JSON.parse(ingredient.price_history || "[]"); } catch (e) { history = []; }
   if (!Array.isArray(history)) history = [];
-  // Always include prev_price and current price as minimum data points
-  const prevP = parseFloat(ingredient.prev_price)||0;
-  const curP  = parseFloat(ingredient.price)||0;
-  let points = [...history.map(h=>parseFloat(h.price)||0)];
-  if (points.length === 0 && prevP > 0 && prevP !== curP) points = [prevP];
-  points.push(curP);
-  // Need at least 2 points to draw a line
-  if (points.length < 2) {
-    return <span style={{fontSize:10,color:TEXT2}}>—</span>;
-  }
-  const W=56, H=22, pad=2;
-  const min=Math.min(...points), max=Math.max(...points);
-  const range=max-min||curP*0.01||1; // avoid div/0
-  const xs = points.map((_,i)=>pad+(i/(points.length-1))*(W-pad*2));
-  const ys = points.map(p=>H-pad-(p-min)/range*(H-pad*2));
-  const pathD = xs.map((x,i)=>`${i===0?"M":"L"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
-  const trend = points[points.length-1] > points[0];
-  const same  = points[points.length-1] === points[0];
-  const lineColor = same?"#aaa": trend?FC_ERR:FC_OK; // red=up (bad for cost), green=down (good)
-  const lastX = xs[xs.length-1], lastY = ys[ys.length-1];
+  const pts = history.map(h => ({ date: h.date || null, price: parseFloat(h.price) || 0 })).filter(p => p.price > 0);
+  const prevP = parseFloat(ingredient.prev_price) || 0, curP = parseFloat(ingredient.price) || 0;
+  if (pts.length === 0 && prevP > 0 && prevP !== curP) pts.push({ date: null, price: prevP });
+  if (curP > 0) pts.push({ date: new Date().toISOString().slice(0, 10), price: curP, current: true });
+  return pts;
+}
+const trendColor = (first, last) => last > first ? FC_ERR : last < first ? FC_OK : "#8E8E93"; // up is bad for cost
+
+function PriceSparkline({ ingredient, onOpen, lang }) {
+  const points = priceHistoryPoints(ingredient).map(p => p.price);
+  if (points.length < 2) return <span style={{ fontSize: 12, color: "#AEAEB2" }} aria-label={lang === "en" ? "No price history" : "Sin historial de precio"}>—</span>;
+  const W = 92, H = 28, padX = 4, padY = 4;
+  const min = Math.min(...points), max = Math.max(...points), range = max - min || 1;
+  const xs = points.map((_, i) => padX + (i / (points.length - 1)) * (W - padX * 2));
+  const y = (p) => max === min ? H / 2 : H - padY - ((p - min) / range) * (H - padY * 2);
+  const ys = points.map(y);
+  const line = xs.map((x, i) => `${i ? "L" : "M"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
+  const area = `${line} L${xs[xs.length - 1].toFixed(1)},${H} L${xs[0].toFixed(1)},${H} Z`;
+  const color = trendColor(points[0], points[points.length - 1]);
   return (
-    <svg width={W} height={H} style={{display:"block",overflow:"visible"}}>
-      <path d={pathD} fill="none" stroke={lineColor} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round"/>
-      <circle cx={lastX} cy={lastY} r={2.5} fill={lineColor}/>
-    </svg>
+    <button onClick={onOpen} aria-label={(lang === "en" ? "Price history: " : "Historial de precio: ") + ingredient.name}
+      title={lang === "en" ? "See price history" : "Ver historial de precio"}
+      style={{ background: "none", border: "none", padding: "4px 6px", margin: "-4px -6px", borderRadius: 8, cursor: "pointer", display: "block" }}
+      onMouseEnter={e => e.currentTarget.style.background = SURF2} onMouseLeave={e => e.currentTarget.style.background = "none"}>
+      <svg width={W} height={H} style={{ display: "block", overflow: "visible" }} aria-hidden="true">
+        <path d={area} fill={color} opacity={0.10}/>
+        <line x1={padX} x2={W - padX} y1={ys[0]} y2={ys[0]} stroke="#C7C7CC" strokeWidth={1} strokeDasharray="2 2"/>
+        <path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"/>
+        <circle cx={xs[xs.length - 1]} cy={ys[ys.length - 1]} r={3.5} fill={color} stroke={SURF} strokeWidth={2}/>
+      </svg>
+    </button>
+  );
+}
+
+function PriceHistoryModal({ ingredient, onClose }) {
+  const { lang, currency } = useApp();
+  const en = lang === "en";
+  const [hover, setHover] = useState(null);
+  const [W, setW] = useState(560);            // drawn at the real width so text stays 12px on phones
+  const boxRef = useRef(null);
+  useEffect(() => {
+    const el = boxRef.current; if (!el) return;
+    const measure = () => setW(Math.max(260, Math.round(el.getBoundingClientRect().width)));
+    measure();
+    const ro = new ResizeObserver(measure); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const pts = priceHistoryPoints(ingredient);
+  const fmtDate = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString(en ? "en-US" : "es-US", { day: "numeric", month: "short", year: "numeric" }) : (en ? "Earlier" : "Antes");
+  const money = (n) => fmt(n, currency);
+  const first = pts[0]?.price || 0, last = pts[pts.length - 1]?.price || 0;
+  const color = trendColor(first, last);
+  const chg = first > 0 ? ((last - first) / first) * 100 : 0;
+  const hi = Math.max(...pts.map(p => p.price)), lo = Math.min(...pts.map(p => p.price));
+
+  // Chart geometry (viewBox units; the SVG scales to the modal width).
+  const H = W < 420 ? 190 : 220, L = 58, R = 14, T = 12, B = 28;
+  const span = hi - lo || hi * 0.1 || 1;
+  const step = (() => { const raw = span / 3, mag = Math.pow(10, Math.floor(Math.log10(raw))); return [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw); })();
+  const yMin = Math.floor((lo - span * 0.1) / step) * step, yMax = Math.ceil((hi + span * 0.1) / step) * step;
+  const ticks = []; for (let v = Math.max(0, yMin); v <= yMax + 1e-9; v += step) ticks.push(+v.toFixed(4));
+  const yLo = ticks[0], yHi = ticks[ticks.length - 1];
+  const yPos = (p) => T + (1 - (p - yLo) / (yHi - yLo || 1)) * (H - T - B);
+  const times = pts.map(p => p.date ? new Date(p.date + "T00:00:00").getTime() : null);
+  const known = times.filter(t => t != null);
+  const useTime = known.length === pts.length && Math.max(...known) > Math.min(...known);
+  const xPos = (i) => useTime
+    ? L + ((times[i] - Math.min(...known)) / (Math.max(...known) - Math.min(...known))) * (W - L - R)
+    : L + (pts.length === 1 ? 0.5 : i / (pts.length - 1)) * (W - L - R);
+  const xs = pts.map((_, i) => xPos(i)), ys = pts.map(p => yPos(p.price));
+  const line = xs.map((x, i) => `${i ? "L" : "M"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
+  const area = `${line} L${xs[xs.length - 1].toFixed(1)},${H - B} L${xs[0].toFixed(1)},${H - B} Z`;
+  const xLabels = pts.length <= 4 ? pts.map((_, i) => i) : [0, Math.floor((pts.length - 1) / 2), pts.length - 1];
+
+  function onMove(e) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - box.left;
+    let best = 0;
+    xs.forEach((px, i) => { if (Math.abs(px - x) < Math.abs(xs[best] - x)) best = i; });
+    setHover(best);
+  }
+  const hp = hover != null ? pts[hover] : null;
+  const stat = (label, value, sub, subColor) => (
+    <div style={{ flex: "1 1 100px", minWidth: 0 }}>
+      <div style={{ fontSize: 12, color: TEXT2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div>
+      <div style={{ fontSize: 20, fontWeight: 700, color: TEXT, lineHeight: 1.25 }}>{value}</div>
+      {sub && <div style={{ fontSize: 12, color: subColor || TEXT2, display: "flex", alignItems: "center", gap: 4 }}>{sub}</div>}
+    </div>
+  );
+  const rows = pts.map((p, i) => ({ ...p, diff: i > 0 && pts[i - 1].price > 0 ? ((p.price - pts[i - 1].price) / pts[i - 1].price) * 100 : null })).reverse();
+
+  return (
+    <div style={g.modal} onClick={onClose}>
+      <div style={{ ...g.mbox, maxWidth: 640 }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="phTitle">
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div id="phTitle" style={{ fontSize: 17, fontWeight: 600, color: TEXT }}>{en ? "Price history" : "Historial de precio"}</div>
+            <div style={{ fontSize: 13, color: TEXT2, marginTop: 2 }}>{[ingredient.name, ingredient.supplier, ingredient.unit_purchase && `${en ? "per" : "por"} ${ingredient.unit_purchase}`].filter(Boolean).join(" · ")}</div>
+          </div>
+          <button style={{ ...g.btnS, width: 36, minHeight: 36, padding: 0, justifyContent: "center" }} onClick={onClose} aria-label={en ? "Close" : "Cerrar"}><i className="ti ti-x" aria-hidden="true"/></button>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "12px 16px", padding: "14px 0", borderBottom: `1px solid ${BDR}` }}>
+          {stat(en ? "Current price" : "Precio actual", money(last))}
+          {stat(en ? `Since ${fmtDate(pts[0]?.date)}` : `Desde ${fmtDate(pts[0]?.date).toLowerCase()}`,
+            `${chg > 0 ? "+" : ""}${chg.toFixed(1)}%`,
+            <><i className={`ti ${chg > 0 ? "ti-trending-up" : chg < 0 ? "ti-trending-down" : "ti-minus"}`} aria-hidden="true"/>{chg > 0 ? (en ? "Went up" : "Subió") : chg < 0 ? (en ? "Went down" : "Bajó") : (en ? "No change" : "Sin cambio")} {money(Math.abs(last - first))}</>, color)}
+          {stat(en ? "Highest" : "Más alto", money(hi))}
+          {stat(en ? "Lowest" : "Más bajo", money(lo))}
+        </div>
+
+        <div ref={boxRef} style={{ position: "relative", marginTop: 12 }}>
+          <svg width={W} height={H} style={{ display: "block", touchAction: "none" }}
+            onMouseMove={onMove} onMouseLeave={() => setHover(null)} onPointerDown={onMove}
+            role="img" aria-label={en ? `Price from ${money(first)} to ${money(last)}` : `Precio de ${money(first)} a ${money(last)}`}>
+            {ticks.map(v => (
+              <g key={v}>
+                <line x1={L} x2={W - R} y1={yPos(v)} y2={yPos(v)} stroke="#EFEFF4" strokeWidth={1}/>
+                <text x={L - 8} y={yPos(v) + 4} textAnchor="end" fontSize={12} fill={TEXT2}>{money(v)}</text>
+              </g>
+            ))}
+            {xLabels.map(i => (
+              <text key={i} x={xs[i]} y={H - 8} fontSize={12} fill={TEXT2}
+                textAnchor={i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"}>{pts[i].current ? (en ? "Today" : "Hoy") : fmtDate(pts[i].date)}</text>
+            ))}
+            <path d={area} fill={color} opacity={0.08}/>
+            <path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"/>
+            {hover != null && <line x1={xs[hover]} x2={xs[hover]} y1={T} y2={H - B} stroke="#C7C7CC" strokeWidth={1}/>}
+            {xs.map((x, i) => <circle key={i} cx={x} cy={ys[i]} r={hover === i ? 5.5 : 4} fill={color} stroke={SURF} strokeWidth={2}/>)}
+          </svg>
+          {hp && (
+            <div style={{ position: "absolute", top: 0, left: `${(xs[hover] / W) * 100}%`, transform: `translateX(${xs[hover] / W > 0.7 ? "-100%" : xs[hover] / W < 0.3 ? "0" : "-50%"})`,
+              background: SURF, border: `1px solid ${BDR}`, borderRadius: 8, padding: "6px 10px", fontSize: 12, color: TEXT, boxShadow: "0 2px 8px rgba(0,0,0,0.08)", pointerEvents: "none", whiteSpace: "nowrap" }}>
+              <div style={{ color: TEXT2 }}>{hp.current ? (en ? "Today" : "Hoy") : fmtDate(hp.date)}</div>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>{money(hp.price)}</div>
+            </div>
+          )}
+        </div>
+
+        <div style={{ border: `1px solid ${BDR}`, borderRadius: 10, overflow: "hidden", marginTop: 12 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+            <thead><tr>
+              <th style={{ ...g.th, background: "#F7F7FA" }}>{en ? "Date" : "Fecha"}</th>
+              <th style={{ ...g.th, background: "#F7F7FA", textAlign: "right" }}>{en ? "Price" : "Precio"}</th>
+              <th style={{ ...g.th, background: "#F7F7FA", textAlign: "right" }}>{en ? "Change" : "Cambio"}</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i}>
+                  <td style={{ ...g.td, borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>{r.current ? (en ? "Today (current)" : "Hoy (actual)") : fmtDate(r.date)}</td>
+                  <td style={{ ...g.td, textAlign: "right", fontWeight: 600, borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>{money(r.price)}</td>
+                  <td style={{ ...g.td, textAlign: "right", borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>
+                    {r.diff == null || Math.abs(r.diff) < 0.05 ? <span style={{ color: TEXT2 }}>—</span> : <span style={g.pp(r.diff > 0, false)}>{r.diff > 0 ? "+" : "-"}{Math.abs(r.diff).toFixed(1)}%</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div style={{ fontSize: 12, color: TEXT2, marginTop: 8, lineHeight: 1.45 }}>
+          {en ? "Prices ChefCost recorded each time the ingredient was edited or an invoice updated it. The last 12 changes are kept."
+              : "Precios que ChefCost registró cada vez que se editó el ingrediente o una factura lo actualizó. Se guardan los últimos 12 cambios."}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1521,6 +1662,7 @@ function Ingredients() {
   const [showDups, setShowDups] = useState(false);
   const [dupGroups, setDupGroups] = useState([]);
   const [merging, setMerging] = useState(false);
+  const [histIng, setHistIng] = useState(null);
   const suppliers = [...new Set(ingredients.map(i => i.supplier))];
   const filtered  = ingredients.filter(i =>
     (fCat==="all"||i.category===fCat) &&
@@ -1727,10 +1869,21 @@ function Ingredients() {
                       <div style={{fontSize:15,color:TEXT,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ing.name}</div>
                       <div style={{fontSize:12,color:TEXT2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{[ing.supplier, ing.unit_purchase && ing.unit_use ? `${ing.unit_purchase} → ${ing.unit_use}` : (ing.unit_purchase||ing.unit_use)].filter(Boolean).join(" · ")}</div>
                     </div>
+                    {priceHistoryPoints(ing).length >= 2 ? (
+                      <button onClick={()=>setHistIng(ing)} aria-label={(lang==="en"?"Price history: ":"Historial de precio: ")+ing.name}
+                        style={{textAlign:"right",flexShrink:0,background:"none",border:"none",padding:"4px 6px",borderRadius:8,cursor:"pointer",display:"flex",alignItems:"center",gap:6}}>
+                        <div>
+                          <div style={{fontSize:15,fontWeight:600,color:TEXT}}>{fmt(ing.price,currency)}</div>
+                          {!d.same && <span style={g.pp(d.up,d.same)}>{d.up?"+":"-"}{d.pct}%</span>}
+                        </div>
+                        <i className="ti ti-chart-line" aria-hidden="true" style={{fontSize:16,color:TEXT2}}/>
+                      </button>
+                    ) : (
                     <div style={{textAlign:"right",flexShrink:0}}>
                       <div style={{fontSize:15,fontWeight:600,color:TEXT}}>{fmt(ing.price,currency)}</div>
                       {!d.same && <span style={g.pp(d.up,d.same)}>{d.up?"+":"-"}{d.pct}%</span>}
                     </div>
+                    )}
                     <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
                     <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
                   </div>
@@ -1739,7 +1892,8 @@ function Ingredients() {
             </div>
           ) : (
           <div style={{ overflowX:"auto" }}>
-            <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
+            <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12, tableLayout:"fixed", minWidth:860 }}>
+              <colgroup><col/><col style={{width:"15%"}}/><col style={{width:86}}/><col style={{width:72}}/><col style={{width:86}}/><col style={{width:86}}/><col style={{width:84}}/><col style={{width:118}}/><col style={{width:100}}/></colgroup>
               <thead><tr>
                 <th style={g.th}>{t("name",lang)}</th><th style={g.th}>{t("supplier",lang)}</th>
                 <th style={g.th}>{t("unitPurchase",lang)}</th><th style={g.th}>{t("unitUse",lang)}</th>
@@ -1752,14 +1906,14 @@ function Ingredients() {
                   const d  = priceDiff(ing.price, ing.prev_price);
                   return (
                     <tr key={ing.id} onMouseEnter={e=>e.currentTarget.style.background=SURF2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
-                      <td style={{...g.td,fontWeight:500}}>{ing.name}</td>
-                      <td style={{...g.td,color:TEXT2}}>{ing.supplier}</td>
+                      <td style={{...g.td,fontWeight:500,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} title={ing.name}>{ing.name}</td>
+                      <td style={{...g.td,color:TEXT2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} title={ing.supplier}>{ing.supplier}</td>
                       <td style={g.td}><span style={g.badge("gray")}>{ing.unit_purchase}</span></td>
                       <td style={g.td}><span style={g.badge("gray")}>{ing.unit_use}</span></td>
                       <td style={{...g.td,fontWeight:600}}>{fmt(ing.price,currency)}</td>
                       <td style={{...g.td,color:TEXT2}}>{fmt(ing.prev_price,currency)}</td>
                       <td style={g.td}><span style={g.pp(d.up,d.same)}>{d.same?"—":<>{d.up?"+":"-"}{d.pct}%</>}</span></td>
-                      <td style={{...g.td,paddingTop:4,paddingBottom:4}}><PriceSparkline ingredient={ing}/></td>
+                      <td style={{...g.td,paddingTop:4,paddingBottom:4}}><PriceSparkline ingredient={ing} lang={lang} onOpen={()=>setHistIng(ing)}/></td>
                       <td style={g.td}>
                         <div style={{display:"flex",gap:5}}>
                           <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
@@ -1775,6 +1929,8 @@ function Ingredients() {
           )}
         </div>
       ))}
+
+      {histIng && <PriceHistoryModal ingredient={histIng} onClose={()=>setHistIng(null)}/>}
 
       {(edit||addNew) && (
         <IngModal item={edit||blank} onSave={save} onClose={()=>{setEd(null);setAN(false);}} isNew={addNew} lang={lang}/>
