@@ -17,6 +17,12 @@ async function loadProfile() {
   if (error) throw error;
   return data || null;
 }
+// Billing columns on restaurants (SQL 11). Only the Stripe webhook writes them.
+const BILL_COLS = "plan,trial_ends_at,subscription_status,current_period_end,billing_interval,stripe_subscription_id";
+const toBilling = (d) => ("trial_ends_at" in d) ? {
+  trialEndsAt: d.trial_ends_at || null, status: d.subscription_status || null,
+  periodEnd: d.current_period_end || null, interval: d.billing_interval || null, hasSub: !!d.stripe_subscription_id,
+} : null;
 const isBadLogin = (e) => !!e && (e.code === "invalid_credentials" || /invalid login credentials/i.test(e.message || ""));
 
 const LOGO_URL = "https://i.ibb.co/848yS9KQ/CC-removebg-preview.png";
@@ -5692,8 +5698,8 @@ function RestaurantProfile() {
 }
 
 function Settings() {
-  const { currentUser, setUser, users, setUsers, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, ingredients, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate } = useApp();
-  const [tab,setTab]=useState("account");
+  const { currentUser, setUser, users, setUsers, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, ingredients, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn } = useApp();
+  const [tab,setTab]=useState(billingReturn ? "billing" : "account");
   const [editU,setEd]=useState(null);
   const [addNew,setAN]=useState(false);
   async function saveUser(u){
@@ -5730,6 +5736,21 @@ function Settings() {
     ...(currentUser.role==="admin"?[{id:"billing",label:lang==="en"?"Billing":"Suscripción",icon:"ti-credit-card"}]:[]),
   ];
   const [billYearly,setBillYearly]=useState(false);
+  const [billBusy,setBillBusy]=useState(null);
+  // Opens Stripe's payment page (or the customer portal) through the Supabase "billing" function.
+  async function openBilling(body, key) {
+    setBillBusy(key);
+    try {
+      const { data, error } = await supabase.functions.invoke("billing", { body: { ...body, lang } });
+      if (error || !data?.url) throw error || new Error("no_url");
+      window.location.href = data.url;
+    } catch (e) {
+      setBillBusy(null);
+      alert(lang==="es"
+        ? "No se pudo abrir la página de pago. Intenta de nuevo o escríbenos a soporte@chefcostapp.com."
+        : "Could not open the payment page. Try again or email soporte@chefcostapp.com.");
+    }
+  }
   const atUserLimit = (plan==="trial"||plan==="starter") && users.length >= 3;
   // iOS grouped-list styles shared by the Settings tabs
   const SEC  = {fontSize:13,fontWeight:400,color:TEXT2,textTransform:"uppercase",letterSpacing:0.3,margin:"0 0 6px 16px"};
@@ -5991,9 +6012,30 @@ function Settings() {
               : ["Everything in Basic","Unlimited invoice scanning","Sales: upload your POS report","Real and theoretical food cost by period","Menu engineering","Price-rise alerts","Unlimited team members"],
           },
         ];
-        const upgradeMsg = es?"¡Pago próximamente! Escríbenos a soporte@chefcostapp.com para mejorar tu plan.":"Payment coming soon! Contact us at soporte@chefcostapp.com to upgrade.";
+        const now = Date.now();
+        const trialEnd = billing?.trialEndsAt ? new Date(billing.trialEndsAt).getTime() : null;
+        const trialDays = trialEnd ? Math.max(0, Math.ceil((trialEnd-now)/86400000)) : null;
+        const st = billing?.status;
+        const liveSub = !!billing?.hasSub && ["active","trialing","past_due"].includes(st);
+        const ended = (plan==="trial" && trialEnd!==null && trialEnd<=now) || (!!billing?.hasSub && !liveSub);
+        const fmtDate = (d) => new Date(d).toLocaleDateString(es?"es":"en",{day:"numeric",month:"long",year:"numeric"});
+        const badge = ended ? [es?"Vencido":"Expired",FC_ERR,"rgba(196,43,28,0.10)"]
+          : st==="past_due" ? [es?"Pago pendiente":"Payment due",FC_WARN,"rgba(157,93,0,0.12)"]
+          : [es?"Activo":"Active",FC_OK,"rgba(15,123,15,0.10)"];
+        const RETURN_MSG = {
+          success: [FC_OK,"ti-circle-check",es?"¡Gracias! Recibimos tu pago. Tu plan se activa en unos segundos.":"Thank you! We received your payment. Your plan turns on in a few seconds."],
+          cancel:  [TEXT2,"ti-info-circle",es?"No se completó el pago. No se hizo ningún cargo.":"Payment was not completed. You were not charged."],
+          portal:  [TEXT2,"ti-info-circle",es?"Listo. Los cambios de tu suscripción pueden tardar unos segundos en verse aquí.":"Done. Changes to your subscription can take a few seconds to show here."],
+        };
         return (
           <div style={PAGE}>
+            {billingReturn&&RETURN_MSG[billingReturn]&&(
+              <div role="status" style={{...GRP,display:"flex",alignItems:"center",gap:10,padding:"12px 16px"}}>
+                <i className={`ti ${RETURN_MSG[billingReturn][1]}`} aria-hidden="true" style={{fontSize:20,color:RETURN_MSG[billingReturn][0]}}/>
+                <span style={{flex:1,fontSize:14,color:TEXT,lineHeight:1.4}}>{RETURN_MSG[billingReturn][2]}</span>
+                <button onClick={()=>setBillingReturn(null)} aria-label={es?"Cerrar":"Close"} style={{border:"none",background:"none",cursor:"pointer",color:TEXT2,fontSize:18,padding:4}}><i className="ti ti-x" aria-hidden="true"/></button>
+              </div>
+            )}
             <div>
               <h2 style={SEC}>{es?"Plan actual":"Current plan"}</h2>
               <div style={GRP}>
@@ -6002,17 +6044,37 @@ function Settings() {
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
                       <span style={{fontSize:17,fontWeight:600,color:TEXT}}>{PLAN_LABEL[plan]||plan}</span>
-                      <span style={{fontSize:11,fontWeight:600,color:FC_OK,background:"rgba(15,123,15,0.10)",padding:"2px 8px",borderRadius:99}}>{es?"Activo":"Active"}</span>
+                      <span style={{fontSize:11,fontWeight:600,color:badge[1],background:badge[2],padding:"2px 8px",borderRadius:99}}>{badge[0]}</span>
                     </div>
                     <div style={{fontSize:13,color:TEXT2,marginTop:2,lineHeight:1.4}}>
-                      {plan==="trial"
-                        ? (es?"Prueba gratuita de 14 días con todo lo de Premium. Elige un plan para seguir.":"14-day free trial with everything in Premium. Pick a plan to continue.")
+                      {ended
+                        ? (plan==="trial"
+                            ? (es?"Tu prueba gratis terminó. Tus datos siguen guardados: puedes verlos, y para editar elige un plan.":"Your free trial has ended. Your data is safe: you can still see it, and to edit again pick a plan.")
+                            : (es?"Tu suscripción terminó. Tus datos siguen guardados: puedes verlos, y para editar elige un plan.":"Your subscription has ended. Your data is safe: you can still see it, and to edit again pick a plan."))
+                        : st==="past_due"
+                        ? (es?"No pudimos cobrar tu último pago. Actualiza tu tarjeta en Administrar suscripción.":"We could not charge your last payment. Update your card in Manage subscription.")
+                        : plan==="trial"
+                        ? (trialDays!==null
+                            ? (es?`Te ${trialDays===1?"queda 1 día":`quedan ${trialDays} días`} de prueba gratis con todo lo de Premium. Elige un plan para seguir.`:`${trialDays===1?"1 day":`${trialDays} days`} left in your free trial with everything in Premium. Pick a plan to continue.`)
+                            : (es?"Prueba gratuita de 14 días con todo lo de Premium. Elige un plan para seguir.":"14-day free trial with everything in Premium. Pick a plan to continue."))
                         : plan==="starter"
                         ? (es?"Hasta 3 miembros · Todas las funciones del plan Básico.":"Up to 3 team members · All Basic features.")
                         : (es?"Miembros ilimitados · Todas las funciones Premium.":"Unlimited members · All Premium features.")}
+                      {liveSub&&billing.periodEnd&&!ended&&st!=="past_due"&&(
+                        <div style={{marginTop:2}}>{(billing.interval==="year"?(es?"Pago anual":"Billed yearly"):(es?"Pago mensual":"Billed monthly"))+" · "+(es?"se renueva el ":"renews on ")+fmtDate(billing.periodEnd)}</div>
+                      )}
                     </div>
                   </div>
                 </div>
+                {liveSub&&(
+                  <div style={{...ROW,padding:"12px 16px",flexWrap:"wrap"}}>
+                    {sep(16)}
+                    <span style={{flex:"1 1 200px",fontSize:13,color:TEXT2,lineHeight:1.4}}>{es?"Cambia de plan, actualiza tu tarjeta, descarga facturas o cancela.":"Change plan, update your card, download invoices or cancel."}</span>
+                    <button style={{...g.btnS}} disabled={!!billBusy} onClick={()=>openBilling({action:"portal"},"portal")}>
+                      <i className="ti ti-external-link" aria-hidden="true"/>{billBusy==="portal"?(es?"Abriendo…":"Opening…"):(es?"Administrar suscripción":"Manage subscription")}
+                    </button>
+                  </div>
+                )}
                 {(plan==="trial"||plan==="starter")&&(
                   <div style={{...ROW,padding:"12px 16px"}}>
                     {sep(16)}
@@ -6040,7 +6102,7 @@ function Settings() {
               </div>
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:12}}>
                 {TIERS.map(tier=>{
-                  const isCurrent = plan===tier.id;
+                  const isCurrent = plan===tier.id && !ended;
                   return (
                     <div key={tier.id} style={{...GRP,border:`${isCurrent?2:1}px solid ${isCurrent?ACCENT:BDR}`,display:"flex",flexDirection:"column"}}>
                       <div style={{padding:"16px 18px 14px"}}>
@@ -6069,7 +6131,11 @@ function Settings() {
                       <div style={{padding:"12px 18px 16px"}}>
                         {isCurrent
                           ? <div style={{fontSize:13,color:TEXT2,textAlign:"center",padding:"8px 0"}}><i className="ti ti-check" aria-hidden="true" style={{color:FC_OK,marginRight:4}}/>{es?"Este es tu plan actual":"This is your current plan"}</div>
-                          : <button style={{...(tier.id==="starter"&&plan==="pro"?g.btnS:g.btnP),width:"100%",justifyContent:"center"}} onClick={()=>alert(upgradeMsg)}>{tier.id==="starter"&&plan==="pro"
+                          : <button style={{...(tier.id==="starter"&&plan==="pro"?g.btnS:g.btnP),width:"100%",justifyContent:"center"}} disabled={!!billBusy} onClick={()=>openBilling({action:"checkout",plan:tier.id,interval:billYearly?"year":"month"},tier.id)}>{billBusy===tier.id
+                              ? <>{es?"Abriendo…":"Opening…"}</>
+                              : ended&&plan===tier.id
+                              ? <>{es?`Reactivar ${tier.name}`:`Reactivate ${tier.name}`}</>
+                              : tier.id==="starter"&&plan==="pro"
                               ? <>{es?`Cambiar a ${tier.name}`:`Switch to ${tier.name}`}</>
                               : <><i className="ti ti-arrow-up" aria-hidden="true"/>{es?`Mejorar a ${tier.name}`:`Upgrade to ${tier.name}`}</>}</button>}
                       </div>
@@ -6354,6 +6420,8 @@ export default function App() {
   const [restaurantName, setRestaurantName] = useState("");
   const [restaurantLogo, setRestaurantLogo] = useState(null);
   const [plan, setPlan] = useState("trial"); // "trial" | "starter" | "pro"
+  const [billing, setBilling] = useState(null); // Stripe state of the restaurant (SQL 11); null until known
+  const [billingReturn, setBillingReturn] = useState(null); // "success" | "cancel" | "portal" after coming back from Stripe
   const [inventoryDate, setInventoryDate] = useState(""); // YYYY-MM-DD
   const [page,        setPage]        = useState("dashboard");
   const [dbLoading,   setDbLoading]   = useState(true);
@@ -6409,12 +6477,14 @@ export default function App() {
           setShoppingSubmittedBy(subRes.data.shopping_submitted_by||"");
         }
         // Load restaurant name + plan
-        let restRes = await supabase.from("restaurants").select("name,plan,logo").eq("id", rid).single();
+        let restRes = await supabase.from("restaurants").select("name,logo," + BILL_COLS).eq("id", rid).single();
+        if (restRes.error) restRes = await supabase.from("restaurants").select("name,plan,logo").eq("id", rid).single();
         if (restRes.error) restRes = await supabase.from("restaurants").select("name,plan").eq("id", rid).single();
         if (!restRes.error && restRes.data) {
           setRestaurantName(restRes.data.name || "");
           setRestaurantLogo(restRes.data.logo || null);
           setPlan(restRes.data.plan || "trial");
+          setBilling(toBilling(restRes.data));
         }
       } catch (e) {
         setDbError(e.message || String(e));
@@ -6428,6 +6498,25 @@ export default function App() {
   // Re-run when someone logs in (or switches restaurant), not only on first page load.
   }, [currentUser?.restaurant_id]);
 
+  // Plan and payment state, read again after coming back from Stripe (the webhook may take a few seconds).
+  async function refreshBilling() {
+    const rid = currentUser?.restaurant_id;
+    if (!rid) return;
+    const r = await supabase.from("restaurants").select(BILL_COLS).eq("id", rid).single();
+    if (!r.error && r.data) { setPlan(r.data.plan || "trial"); setBilling(toBilling(r.data)); }
+  }
+  useEffect(() => {
+    if (!currentUser?.restaurant_id) return;
+    let back = null;
+    try { back = new URLSearchParams(window.location.search).get("billing"); } catch(e) {}
+    if (!["success","cancel","portal"].includes(back)) return;
+    try { window.history.replaceState(null, "", window.location.pathname); } catch(e) {}
+    setBillingReturn(back);
+    setPage("settings");
+    const timers = [2000, 5000, 10000, 20000].map(ms => setTimeout(refreshBilling, ms));
+    return () => timers.forEach(clearTimeout);
+  }, [currentUser?.restaurant_id]);
+
   function completeOnboarding() {
     try { localStorage.setItem("chefcost_ob_" + (currentUser?.restaurant_id||""), "1"); } catch(e) {}
     setOnboardingDone(true);
@@ -6436,7 +6525,7 @@ export default function App() {
   const canAccess = (id) => !currentUser ? false : currentUser.role==="admin" ? true : !!currentUser.permissions[id];
   const canEdit   = (id) => !currentUser ? false : currentUser.role==="admin" ? true : currentUser.permissions[id]==="edit";
 
-  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate };
+  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn };
 
   const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales:<Sales/>, settings:<Settings/> };
   const visibleNav = [...NAV.filter(n=>canAccess(n.id)), { id:"settings", icon:"ti-settings", es:"Configuración", en:"Settings" }];
