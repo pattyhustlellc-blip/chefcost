@@ -5340,8 +5340,101 @@ function Sales() {
   );
 }
 
+// Admins edit their restaurant's name and logo. Goes through update_my_restaurant() (SQL 10),
+// which can change only those two fields, never the plan.
+function shrinkLogo(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const S = 200, c = document.createElement("canvas");
+      c.width = S; c.height = S;
+      const k = Math.min(S / img.width, S / img.height), w = img.width * k, h = img.height * k;
+      c.getContext("2d").drawImage(img, (S - w) / 2, (S - h) / 2, w, h);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/png"));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };
+    img.src = url;
+  });
+}
+
+function RestaurantProfile() {
+  const { lang, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo } = useApp();
+  const showToast = useToast();
+  const en = lang === "en";
+  const [name, setName] = useState(restaurantName || "");
+  const [logo, setLogo] = useState(restaurantLogo || null);
+  const [saving, setSaving] = useState(false);
+  const fileRef = useRef(null);
+  const changed = name.trim() !== (restaurantName || "") || logo !== (restaurantLogo || null);
+  const group = { background: SURF, borderRadius: 12, overflow: "hidden", border: `1px solid ${BDR}` };
+  const secHead = { fontSize: 13, color: TEXT2, textTransform: "uppercase", letterSpacing: 0.3, margin: "0 0 6px 16px", fontWeight: 400 };
+
+  async function pick(e) {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    if (!/^image\//.test(f.type)) { alert(en ? "Choose an image file (PNG or JPG)." : "Elige un archivo de imagen (PNG o JPG)."); return; }
+    try { setLogo(await shrinkLogo(f)); }
+    catch (err) { alert(en ? "Could not read that image." : "No se pudo leer esa imagen."); }
+  }
+
+  async function save() {
+    if (!name.trim()) { alert(en ? "Enter the restaurant name." : "Escribe el nombre del restaurante."); return; }
+    setSaving(true);
+    const { error } = await supabase.rpc("update_my_restaurant", { p_name: name.trim(), p_logo: logo });
+    setSaving(false);
+    if (error) {
+      alert(/update_my_restaurant|PGRST202|schema cache/i.test((error.message || "") + (error.code || ""))
+        ? (en ? "One setup step is missing: run 10-nombre-y-logo-restaurante.sql once in Supabase." : "Falta un paso de configuración: corre una vez 10-nombre-y-logo-restaurante.sql en Supabase.")
+        : (en ? "Could not save: " : "No se pudo guardar: ") + error.message);
+      return;
+    }
+    setRestaurantName(name.trim()); setRestaurantLogo(logo);
+    showToast(en ? "Restaurant saved" : "Restaurante guardado");
+  }
+
+  return (
+    <div>
+      <h2 style={secHead}>{en ? "Restaurant" : "Restaurante"}</h2>
+      <div style={group}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", flexWrap: "wrap" }}>
+          <div style={{ width: 64, height: 64, borderRadius: "50%", overflow: "hidden", border: `1px solid ${BDR}`, background: SURF, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <img src={logo || "/knives-logo.png"} alt={en ? "Restaurant logo" : "Logo del restaurante"} style={{ width: logo ? "100%" : "70%", height: logo ? "100%" : "70%", objectFit: "contain" }}/>
+          </div>
+          <div style={{ flex: 1, minWidth: 160 }}>
+            <div style={{ fontSize: 15, color: TEXT }}>{en ? "Logo" : "Logo"}</div>
+            <div style={{ fontSize: 12, color: TEXT2, lineHeight: 1.4 }}>{en ? "Shown next to the menu. A square PNG or JPG works best." : "Se ve junto al menú. Funciona mejor una imagen cuadrada PNG o JPG."}</div>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button style={{ ...g.btnS, minHeight: 36, padding: "6px 14px" }} onClick={() => fileRef.current?.click()}>
+              <i className="ti ti-upload" aria-hidden="true"/>{logo ? (en ? "Change" : "Cambiar") : (en ? "Upload" : "Subir")}
+            </button>
+            {logo && <button aria-label={en ? "Remove logo" : "Quitar logo"} title={en ? "Remove logo" : "Quitar logo"} style={{ ...g.btnI, width: 36, height: 36, padding: 0, justifyContent: "center", color: FC_ERR }} onClick={() => setLogo(null)}>
+              <i className="ti ti-trash" aria-hidden="true" style={{ fontSize: 16 }}/>
+            </button>}
+            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" style={{ display: "none" }} onChange={pick}/>
+          </div>
+        </div>
+        <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", flexWrap: "wrap" }}>
+          <span aria-hidden="true" style={{ position: "absolute", left: 16, right: 0, top: 0, height: 1, background: BDR }}/>
+          <label htmlFor="restName" style={{ fontSize: 15, color: TEXT, minWidth: 70 }}>{en ? "Name" : "Nombre"}</label>
+          <input id="restName" style={{ ...g.inp, flex: 1, minWidth: 160 }} value={name} maxLength={80} onChange={e => setName(e.target.value)} placeholder={en ? "Restaurant name" : "Nombre del restaurante"}/>
+        </div>
+      </div>
+      {changed && (
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
+          <button style={g.btnS} onClick={() => { setName(restaurantName || ""); setLogo(restaurantLogo || null); }}>{en ? "Cancel" : "Cancelar"}</button>
+          <button style={g.btnP} onClick={save} disabled={saving}>{saving ? (en ? "Saving…" : "Guardando…") : (en ? "Save" : "Guardar")}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Settings() {
-  const { currentUser, setUser, users, setUsers, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, ingredients, restaurantName, plan, setPlan, inventoryDate, setInventoryDate } = useApp();
+  const { currentUser, setUser, users, setUsers, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, ingredients, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate } = useApp();
   const [tab,setTab]=useState("account");
   const [editU,setEd]=useState(null);
   const [addNew,setAN]=useState(false);
@@ -5427,6 +5520,8 @@ function Settings() {
               </div>
             </div>
           </div>
+
+          {isAdmin&&<RestaurantProfile/>}
 
           <div>
             <h2 style={{...secHead,fontWeight:400}}>{lang==="en"?"Permissions":"Permisos"}</h2>
@@ -5986,6 +6081,7 @@ export default function App() {
   const [shoppingSubmitted, setShoppingSubmitted] = useState(false);
   const [shoppingSubmittedBy, setShoppingSubmittedBy] = useState("");
   const [restaurantName, setRestaurantName] = useState("");
+  const [restaurantLogo, setRestaurantLogo] = useState(null);
   const [plan, setPlan] = useState("trial"); // "trial" | "starter" | "pro"
   const [inventoryDate, setInventoryDate] = useState(""); // YYYY-MM-DD
   const [page,        setPage]        = useState("dashboard");
@@ -6042,9 +6138,11 @@ export default function App() {
           setShoppingSubmittedBy(subRes.data.shopping_submitted_by||"");
         }
         // Load restaurant name + plan
-        const restRes = await supabase.from("restaurants").select("name,plan").eq("id", rid).single();
+        let restRes = await supabase.from("restaurants").select("name,plan,logo").eq("id", rid).single();
+        if (restRes.error) restRes = await supabase.from("restaurants").select("name,plan").eq("id", rid).single();
         if (!restRes.error && restRes.data) {
           setRestaurantName(restRes.data.name || "");
+          setRestaurantLogo(restRes.data.logo || null);
           setPlan(restRes.data.plan || "trial");
         }
       } catch (e) {
@@ -6067,7 +6165,7 @@ export default function App() {
   const canAccess = (id) => !currentUser ? false : currentUser.role==="admin" ? true : !!currentUser.permissions[id];
   const canEdit   = (id) => !currentUser ? false : currentUser.role==="admin" ? true : currentUser.permissions[id]==="edit";
 
-  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, plan, setPlan, inventoryDate, setInventoryDate };
+  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate };
 
   const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales:<Sales/>, settings:<Settings/> };
   const visibleNav = [...NAV.filter(n=>canAccess(n.id)), { id:"settings", icon:"ti-settings", es:"Configuración", en:"Settings" }];
@@ -6125,8 +6223,8 @@ export default function App() {
             {!isMobile && <div style={{ width:240, background:"#F7F7FA", borderRight:`1px solid ${BDR}`, display:"flex", flexDirection:"column", flexShrink:0, position:"sticky", top:0, height:"100vh", overflowY:"auto" }}>
               {/* Logo area */}
               <div style={{ display:"flex", alignItems:"center", gap:10, padding:"14px 16px", borderBottom:`1px solid ${BDR}` }}>
-                <div style={{ width:36, height:36, flexShrink:0 }}>
-                  <img src="/knives-logo.png" alt="CC" style={{ width:"100%", height:"100%", objectFit:"contain" }}/>
+                <div style={{ width:36, height:36, flexShrink:0, borderRadius:restaurantLogo?"50%":0, overflow:"hidden", background:restaurantLogo?SURF:"transparent", border:restaurantLogo?`1px solid ${BDR}`:"none" }}>
+                  <img src={restaurantLogo || "/knives-logo.png"} alt={restaurantLogo ? restaurantName : "ChefCost"} style={{ width:"100%", height:"100%", objectFit:"contain" }}/>
                 </div>
                 <div style={{ lineHeight:1.2, minWidth:0 }}>
                   <div style={{ fontSize:13, fontWeight:700, color:TEXT }}>ChefCost</div>
@@ -6163,8 +6261,8 @@ export default function App() {
               {/* Header */}
               <div style={{ padding:isMobile?"10px 16px":"11px 22px", borderBottom:`1px solid ${BDR}`, display:"flex", alignItems:"center", gap:12, background:"rgba(249,249,249,0.94)", backdropFilter:"saturate(180%) blur(20px)", WebkitBackdropFilter:"saturate(180%) blur(20px)", position:"sticky", top:0, zIndex:10 }}>
                 {isMobile&&(
-                  <div style={{ width:30, height:30, flexShrink:0 }}>
-                    <img src="/knives-logo.png" alt="CC" style={{ width:"100%", height:"100%", objectFit:"contain" }}/>
+                  <div style={{ width:30, height:30, flexShrink:0, borderRadius:restaurantLogo?"50%":0, overflow:"hidden", background:restaurantLogo?SURF:"transparent", border:restaurantLogo?`1px solid ${BDR}`:"none" }}>
+                    <img src={restaurantLogo || "/knives-logo.png"} alt={restaurantLogo ? restaurantName : "ChefCost"} style={{ width:"100%", height:"100%", objectFit:"contain" }}/>
                   </div>
                 )}
                 <span style={{ fontSize:17, fontWeight:600, color:TEXT, flex:1 }}>
