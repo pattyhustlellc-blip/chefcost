@@ -23,6 +23,59 @@ const toBilling = (d) => ("trial_ends_at" in d) ? {
   trialEndsAt: d.trial_ends_at || null, status: d.subscription_status || null,
   periodEnd: d.current_period_end || null, interval: d.billing_interval || null, hasSub: !!d.stripe_subscription_id,
 } : null;
+// ─── READ-ONLY MODE (free trial or subscription ended) ──────────────────────────
+// The restaurant can still SEE everything, but nothing is saved: every insert / update /
+// upsert / delete is refused right here, before it leaves the browser, whatever screen
+// asked for it. Data is never deleted. Settings (language, currency) stay editable.
+const isReadOnly = (plan, b) => {
+  if (!b) return false;                      // billing columns not there yet: never lock
+  const live = !!b.hasSub && ["active","trialing","past_due"].includes(b.status);
+  if (live) return false;
+  if (b.hasSub) return true;                 // had a subscription and it ended
+  const trialEnd = b.trialEndsAt ? new Date(b.trialEndsAt).getTime() : null;
+  return plan === "trial" && trialEnd !== null && trialEnd <= Date.now();
+};
+let READ_ONLY = false;
+let onReadOnlyBlocked = null;
+const RO_OPEN_TABLES = ["app_settings"];
+const roText = (lang) => lang === "en"
+  ? "Your account is read-only. Pick a plan in Settings > Billing to edit again."
+  : "Tu cuenta está en solo lectura. Elige un plan en Configuración > Suscripción para volver a editar.";
+function blockedQuery() {
+  const res = { data: null, error: { message: roText(READ_ONLY_LANG), code: "read_only" }, status: 403, count: null };
+  const chain = new Proxy(function () {}, {
+    get(_, k) { return k === "then" ? (ok, bad) => Promise.resolve(res).then(ok, bad) : () => chain; },
+    apply() { return chain; },
+  });
+  return chain;
+}
+let READ_ONLY_LANG = "es";
+const _rawFrom = supabase.from.bind(supabase);
+supabase.from = (table) => {
+  const q = _rawFrom(table);
+  if (!READ_ONLY || RO_OPEN_TABLES.includes(table)) return q;
+  return new Proxy(q, {
+    get(t, k) {
+      if (k === "insert" || k === "update" || k === "upsert" || k === "delete") {
+        return () => { if (onReadOnlyBlocked) onReadOnlyBlocked(); return blockedQuery(); };
+      }
+      const v = t[k];
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  });
+};
+// Shows one notice (at most every 3 s) when something tried to save in read-only mode.
+function ReadOnlyNotice() {
+  const showToast = useToast();
+  const { lang } = useApp();
+  useEffect(() => {
+    let last = 0;
+    onReadOnlyBlocked = () => { const n = Date.now(); if (n - last > 3000) { last = n; showToast(roText(lang), "info"); } };
+    return () => { onReadOnlyBlocked = null; };
+  }, [lang]);
+  return null;
+}
+
 const isBadLogin = (e) => !!e && (e.code === "invalid_credentials" || /invalid login credentials/i.test(e.message || ""));
 
 const LOGO_URL = "https://i.ibb.co/848yS9KQ/CC-removebg-preview.png";
@@ -3201,7 +3254,8 @@ function Invoices() {
   function hFile(f){if(!f)return;setFile(f);setSt("idle");setExt([]);setMsg("");if(f.type.startsWith("image/")){const r=new FileReader();r.onload=e=>setPrev(e.target.result);r.readAsDataURL(f);}else setPrev(null);}
 
   async function process(){
-    if(!file)return;setSt("processing");setPct(10);setMsg(lang==="en"?"Reading file...":"Leyendo archivo...");
+    if(!file)return;
+    if(READ_ONLY){setMsg(roText(lang));return;}setSt("processing");setPct(10);setMsg(lang==="en"?"Reading file...":"Leyendo archivo...");
     try{
       const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(",")[1]);r.onerror=rej;r.readAsDataURL(file)});
       setPct(40);setMsg(lang==="en"?"AI is analyzing your invoice...":"La IA está analizando tu factura...");
@@ -5698,8 +5752,9 @@ function RestaurantProfile() {
 }
 
 function Settings() {
-  const { currentUser, setUser, users, setUsers, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, ingredients, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn } = useApp();
-  const [tab,setTab]=useState(billingReturn ? "billing" : "account");
+  const { currentUser, setUser, users, setUsers, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, ingredients, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab } = useApp();
+  const [tab,setTab]=useState(billingReturn || settingsTab==="billing" ? "billing" : "account");
+  useEffect(()=>{ if (settingsTab) setSettingsTab(null); },[]);
   const [editU,setEd]=useState(null);
   const [addNew,setAN]=useState(false);
   async function saveUser(u){
@@ -6017,7 +6072,7 @@ function Settings() {
         const trialDays = trialEnd ? Math.max(0, Math.ceil((trialEnd-now)/86400000)) : null;
         const st = billing?.status;
         const liveSub = !!billing?.hasSub && ["active","trialing","past_due"].includes(st);
-        const ended = (plan==="trial" && trialEnd!==null && trialEnd<=now) || (!!billing?.hasSub && !liveSub);
+        const ended = readOnly;
         const fmtDate = (d) => new Date(d).toLocaleDateString(es?"es":"en",{day:"numeric",month:"long",year:"numeric"});
         const badge = ended ? [es?"Vencido":"Expired",FC_ERR,"rgba(196,43,28,0.10)"]
           : st==="past_due" ? [es?"Pago pendiente":"Payment due",FC_WARN,"rgba(157,93,0,0.12)"]
@@ -6422,6 +6477,7 @@ export default function App() {
   const [plan, setPlan] = useState("trial"); // "trial" | "starter" | "pro"
   const [billing, setBilling] = useState(null); // Stripe state of the restaurant (SQL 11); null until known
   const [billingReturn, setBillingReturn] = useState(null); // "success" | "cancel" | "portal" after coming back from Stripe
+  const [settingsTab, setSettingsTab] = useState(null); // open Settings on a given tab (e.g. "billing")
   const [inventoryDate, setInventoryDate] = useState(""); // YYYY-MM-DD
   const [page,        setPage]        = useState("dashboard");
   const [dbLoading,   setDbLoading]   = useState(true);
@@ -6522,10 +6578,14 @@ export default function App() {
     setOnboardingDone(true);
   }
 
+  const readOnly = !!currentUser && isReadOnly(plan, billing);
+  READ_ONLY = readOnly;
+  READ_ONLY_LANG = lang;
+
   const canAccess = (id) => !currentUser ? false : currentUser.role==="admin" ? true : !!currentUser.permissions[id];
   const canEdit   = (id) => !currentUser ? false : currentUser.role==="admin" ? true : currentUser.permissions[id]==="edit";
 
-  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn };
+  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab };
 
   const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales:<Sales/>, settings:<Settings/> };
   const visibleNav = [...NAV.filter(n=>canAccess(n.id)), { id:"settings", icon:"ti-settings", es:"Configuración", en:"Settings" }];
@@ -6557,6 +6617,7 @@ export default function App() {
   return (
     <AppCtx.Provider value={ctx}>
       <ToastProvider>
+      <ReadOnlyNotice/>
       <div style={{ minHeight:"100vh", background:BG, color:TEXT, fontFamily:"-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif" }}>
         <style>{`
           @keyframes spin { to { transform:rotate(360deg); } }
@@ -6629,9 +6690,9 @@ export default function App() {
                   {page==="settings" ? (lang==="es"?"Configuración":"Settings") : visibleNav.find(n=>n.id===page)?.[lang==="es"?"es":"en"] || ""}
                 </span>
                 <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-                  {page!=="settings" && !canEdit(page) && canAccess(page) && (
+                  {page!=="settings" && (readOnly || !canEdit(page)) && canAccess(page) && (
                     <span style={{ fontSize:10, color:"#0062CC", background:"rgba(0,98,204,0.08)", padding:"3px 8px", borderRadius:4, fontWeight:600 }}>
-                      <i className="ti ti-eye" style={{ marginRight:4 }}/>Solo lectura
+                      <i className="ti ti-eye" style={{ marginRight:4 }}/>{lang==="en"?"Read-only":"Solo lectura"}
                     </span>
                   )}
                   {!isMobile&&<span style={{ fontSize:11, color:TEXT2 }}>
@@ -6643,6 +6704,28 @@ export default function App() {
 
               {/* Page content */}
               <div style={{ flex:1, overflowY:"auto" }}>
+                {readOnly && page!=="settings" && (
+                  <div role="status" style={{ margin:isMobile?"12px 16px 0":"16px 22px 0", background:WARN_BG, border:`1px solid ${WARN_BDR}`, borderRadius:12, padding:"12px 14px", display:"flex", alignItems:"center", gap:12, flexWrap:"wrap" }}>
+                    <i className="ti ti-lock" aria-hidden="true" style={{ fontSize:20, color:WARN_ICO, flexShrink:0 }}/>
+                    <div style={{ flex:"1 1 220px", minWidth:0 }}>
+                      <div style={{ fontSize:14, fontWeight:600, color:TEXT }}>
+                        {billing?.hasSub
+                          ? (lang==="en"?"Your subscription has ended":"Tu suscripción terminó")
+                          : (lang==="en"?"Your free trial has ended":"Tu prueba gratis terminó")}
+                      </div>
+                      <div style={{ fontSize:13, color:TEXT2, lineHeight:1.4 }}>
+                        {currentUser.role==="admin"
+                          ? (lang==="en"?"Your data is safe and you can still see it. To edit again, pick a plan.":"Tus datos están guardados y puedes verlos. Para volver a editar, elige un plan.")
+                          : (lang==="en"?"Your data is safe and you can still see it. Ask your restaurant's administrator to pick a plan.":"Tus datos están guardados y puedes verlos. Pide al administrador de tu restaurante que elija un plan.")}
+                      </div>
+                    </div>
+                    {currentUser.role==="admin" && (
+                      <button style={{ ...g.btnP }} onClick={()=>{ setSettingsTab("billing"); setPage("settings"); }}>
+                        {lang==="en"?"Pick a plan":"Elegir plan"}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {canAccess(page)||page==="settings"
                   ? PAGES[page]||null
                   : <div style={{ display:"flex", alignItems:"center", justifyContent:"center", flexDirection:"column", gap:14, color:TEXT2, padding:60 }}>
