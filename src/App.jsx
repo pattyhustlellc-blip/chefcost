@@ -3447,8 +3447,10 @@ function Invoices() {
       const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(",")[1]);r.onerror=rej;r.readAsDataURL(file)});
       setPct(40);setMsg(lang==="en"?"AI is analyzing your invoice...":"La IA está analizando tu factura...");
       const content=file.type.startsWith("image/")?[{type:"image",source:{type:"base64",media_type:file.type,data:b64}},{type:"text",text:PROMPT}]:[{type:"document",source:{type:"base64",media_type:"application/pdf",data:b64}},{type:"text",text:PROMPT}];
-      const res=await fetch("https://chefcost-proxy.patty-hustlellc.workers.dev",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:4000,messages:[{role:"user",content}]})});
+      const {data:{session}}=await supabase.auth.getSession(); // the Worker only serves signed-in ChefCost users
+      const res=await fetch("https://chefcost-proxy.patty-hustlellc.workers.dev",{method:"POST",headers:{"Content-Type":"application/json",...(session?.access_token?{Authorization:`Bearer ${session.access_token}`}:{})},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:4000,messages:[{role:"user",content}]})});
       const data=await res.json();
+      if(res.status===401){setSt("idle");setMsg(lang==="en"?"Your session expired. Sign out and sign in again to scan invoices.":"Tu sesión venció. Cierra sesión y vuelve a entrar para escanear facturas.");return;}
       if(!res.ok){setSt("idle");setMsg(`Error API: ${data.error?.message||JSON.stringify(data)}`);return;}
       setPct(80);setMsg(lang==="en"?"Processing...":"Procesando...");
       const text=data.content?.map(b=>b.text||"").join("")||"";
