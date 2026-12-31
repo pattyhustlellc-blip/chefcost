@@ -81,6 +81,48 @@ function ReadOnlyNotice() {
   return null;
 }
 
+// Plan Básico ("starter") limits. The free trial is a Premium trial, so it has no limits.
+const hasPremium = (plan) => plan === "pro" || plan === "trial";
+const BASIC_SCAN_LIMIT = 20;
+const BASIC_USER_LIMIT = 3;
+async function countScansThisMonth(rid) {
+  const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
+  const { count, error } = await supabase.from("ai_scans").select("id", { count: "exact", head: true })
+    .eq("restaurant_id", rid).gte("created_at", start.toISOString());
+  return error ? null : (count || 0);   // null: the counter table is not there yet, so no limit
+}
+// Shown in place of a Premium screen on the Básico plan.
+function PremiumLock({ title, text, points }) {
+  const { lang, currentUser, setPage, setSettingsTab } = useApp();
+  const en = lang === "en";
+  return (
+    <div style={{ padding:20, display:"flex", justifyContent:"center" }}>
+      <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"28px 24px", maxWidth:520, width:"100%", display:"flex", flexDirection:"column", gap:14 }}>
+        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+          <i className="ti ti-lock" aria-hidden="true" style={{ fontSize:22, color:ACCENT }}/>
+          <span style={{ fontSize:12, fontWeight:600, color:ACCENT, textTransform:"uppercase", letterSpacing:0.4 }}>Premium</span>
+        </div>
+        <div style={{ fontSize:20, fontWeight:600, color:TEXT }}>{title}</div>
+        <div style={{ fontSize:14, color:TEXT2, lineHeight:1.5 }}>{text}</div>
+        {points && points.length > 0 && (
+          <ul style={{ margin:0, paddingLeft:0, listStyle:"none", display:"flex", flexDirection:"column", gap:8 }}>
+            {points.map((pt, i) => (
+              <li key={i} style={{ display:"flex", gap:8, fontSize:14, color:TEXT }}>
+                <i className="ti ti-check" aria-hidden="true" style={{ color:FC_OK, fontSize:16, flexShrink:0, marginTop:1 }}/>{pt}
+              </li>
+            ))}
+          </ul>
+        )}
+        {currentUser?.role === "admin"
+          ? <button style={{ ...g.btnP, alignSelf:"flex-start" }} onClick={() => { setSettingsTab("billing"); setPage("settings"); }}>
+              <i className="ti ti-crown" aria-hidden="true"/>{en ? "See plans" : "Ver planes"}
+            </button>
+          : <div style={{ fontSize:13, color:TEXT2 }}>{en ? "Ask your restaurant's administrator to upgrade to Premium." : "Pide al administrador de tu restaurante que pase al plan Premium."}</div>}
+      </div>
+    </div>
+  );
+}
+
 const isBadLogin = (e) => !!e && (e.code === "invalid_credentials" || /invalid login credentials/i.test(e.message || ""));
 
 const LOGO_URL = "https://i.ibb.co/848yS9KQ/CC-removebg-preview.png";
@@ -1107,9 +1149,10 @@ function Login() {
 
 // ─── DASHBOARD ───────────────────────────────────────────────────────────────
 function Dashboard() {
-  const { ingredients, recipes, lang, currency, setPage, inventoryDate } = useApp();
+  const { ingredients, recipes, lang, currency, setPage, inventoryDate, plan, currentUser, setSettingsTab } = useApp();
   const isMobile = useIsMobile();
   const [showAlerts, setShowAlerts] = useState(false);
+  const premium = hasPremium(plan);
   const calcs    = recipes.map(r => ({ ...r, ...calcRecipe(r, ingredients, recipes) }));
   const menuDishes = calcs.filter(r => r.recipe_type !== "prep" && !r.is_subrecipe);
   const impact   = priceRiseImpact(ingredients, recipes);
@@ -1248,7 +1291,11 @@ function Dashboard() {
           { icon:"ti-book",         label:lang==="en"?"Menu dishes":"Platos",        value:menuDishes.length,             sub:lang==="en"?"in menu":"en menú",           color:TEXT },
           { icon:"ti-currency-dollar", label:lang==="en"?"Avg cost":"Costo prom.",  value:fmt(avgCost,currency),         sub:lang==="en"?"per portion":"por porción",    color:TEXT },
           { icon:"ti-trending-up",  label:lang==="en"?"Price alerts":"Alertas",     value:priceUp.length,                sub: hitDishes.size>0 ? (lang==="en" ? `${hitDishes.size} dish${hitDishes.size===1?"":"es"} affected` : `${hitDishes.size} plato${hitDishes.size===1?"":"s"} afectado${hitDishes.size===1?"":"s"}`) : (lang==="en"?"rose in price":"subieron de precio"), color:priceUp.length>0?FC_ERR:FC_OK, onClick: priceUp.length>0?()=>setShowAlerts(true):null },
-        ];
+        ].map(k => (premium || k.icon !== "ti-trending-up") ? k : {
+          ...k, value:<i className="ti ti-lock" aria-label="Premium" style={{ fontSize:24, color:TEXT2 }}/>, color:TEXT2,
+          sub: lang==="en" ? "Premium plan" : "Plan Premium",
+          onClick: currentUser?.role==="admin" ? () => { setSettingsTab("billing"); setPage("settings"); } : null,
+        });
         return (
           <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
             <div style={{ display:"grid", gridTemplateColumns:`repeat(${isMobile?2:4},1fr)`, gap:8 }}>
@@ -1296,7 +1343,7 @@ function Dashboard() {
             )}
 
             {/* Price rises that pushed dishes over their food cost target */}
-            {crossedDishes.size > 0 && (
+            {premium && crossedDishes.size > 0 && (
               <div role="button" tabIndex={0} onKeyDown={e=>{ if(e.key==="Enter"||e.key===" ") setShowAlerts(true); }} style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", gap:12, cursor:"pointer" }} onClick={()=>setShowAlerts(true)}>
                 <i className="ti ti-trending-up" aria-hidden="true" style={{ fontSize:18, color:FC_ERR, flexShrink:0 }}/>
                 <div style={{ flex:1, minWidth:0 }}>
@@ -3234,8 +3281,21 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
 }
 
 function Invoices() {
-  const { invoices, setInvoices, ingredients, setIngredients, lang, currency, unitSystem, currentUser } = useApp();
+  const { invoices, setInvoices, ingredients, setIngredients, lang, currency, unitSystem, currentUser, plan, setPage, setSettingsTab } = useApp();
   const [activeTab, setActiveTab] = useState("upload");
+  // Básico plan: AI scans used this calendar month (null = not counted / no limit).
+  const limited = plan === "starter";
+  const [scansUsed, setScansUsed] = useState(null);
+  useEffect(() => {
+    if (!limited || !currentUser?.restaurant_id) { setScansUsed(null); return; }
+    let alive = true;
+    countScansThisMonth(currentUser.restaurant_id).then(n => { if (alive) setScansUsed(n); });
+    return () => { alive = false; };
+  }, [limited, currentUser?.restaurant_id]);
+  const atScanLimit = limited && scansUsed !== null && scansUsed >= BASIC_SCAN_LIMIT;
+  const scanLimitText = lang==="en"
+    ? `You used your ${BASIC_SCAN_LIMIT} AI scans for this month. You can still type invoices in Manual entry, or move to Premium to scan without a limit.`
+    : `Ya usaste tus ${BASIC_SCAN_LIMIT} escaneos con IA de este mes. Puedes escribir la factura en Entrada manual, o pasar a Premium para escanear sin límite.`;
   const [drag,setDrag]=useState(false);
   const [file,setFile]=useState(null);
   const [prev,setPrev]=useState(null);
@@ -3260,7 +3320,10 @@ function Invoices() {
 
   async function process(){
     if(!file)return;
-    if(READ_ONLY||VIEW_ONLY){setMsg(blockText(lang));return;}setSt("processing");setPct(10);setMsg(lang==="en"?"Reading file...":"Leyendo archivo...");
+    if(READ_ONLY||VIEW_ONLY){setMsg(blockText(lang));return;}
+    const rid=currentUser?.restaurant_id;
+    if(limited){const n=await countScansThisMonth(rid);if(n!==null){setScansUsed(n);if(n>=BASIC_SCAN_LIMIT){setMsg(scanLimitText);return;}}}
+    setSt("processing");setPct(10);setMsg(lang==="en"?"Reading file...":"Leyendo archivo...");
     try{
       const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(",")[1]);r.onerror=rej;r.readAsDataURL(file)});
       setPct(40);setMsg(lang==="en"?"AI is analyzing your invoice...":"La IA está analizando tu factura...");
@@ -3275,6 +3338,8 @@ function Invoices() {
       const lastBrace = jsonText.lastIndexOf("}");
       if (firstBrace !== -1 && lastBrace !== -1) jsonText = jsonText.substring(firstBrace, lastBrace + 1);
       const parsed=JSON.parse(jsonText);
+      // Count the scan only once the AI has answered. If the counter table is missing, nothing breaks.
+      supabase.from("ai_scans").insert({restaurant_id:rid,created_by:currentUser?.name||null}).then(({error})=>{if(!error)setScansUsed(n=>n===null?n:n+1);});
       setPct(100);setMsg(lang==="en"?"Done!":"¡Listo!");
       setExt((parsed.items||[]).map((item,i)=>({...item,id:i,supplier:parsed.supplier||"Desconocido",date:parsed.date||new Date().toISOString().split("T")[0],unit_purchase:item.unit||"ct",unit_use:(item.pack_size&&[...UNITS_EN,...UNITS_ES].includes(item.pack_unit))?item.pack_unit:(item.unit||"ct"),pack_size:item.pack_size||null})));
       setSt("review");
@@ -3380,9 +3445,19 @@ function Invoices() {
             <div style={{fontSize:12,color:TEXT2}}>{t("photoOrPdf",lang)}</div>
             {!file&&<div style={{display:"flex",gap:8}}><span style={g.badge("gray")}><i className="ti ti-camera" aria-hidden="true"/>{lang==="en"?"Photo":"Foto"}</span><span style={g.badge("gray")}><i className="ti ti-file-type-pdf" aria-hidden="true"/>PDF</span></div>}
           </div>
+          {limited&&scansUsed!==null&&(atScanLimit
+            ? <div role="status" style={{background:WARN_BG,border:`1px solid ${WARN_BDR}`,borderRadius:12,padding:"12px 14px",display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+                <i className="ti ti-lock" aria-hidden="true" style={{fontSize:20,color:WARN_ICO,flexShrink:0}}/>
+                <div style={{flex:"1 1 220px",fontSize:13,color:TEXT,lineHeight:1.4}}>{scanLimitText}</div>
+                <button style={g.btnS} onClick={()=>{setActiveTab("manual");setMsg("");}}>{lang==="en"?"Manual entry":"Entrada manual"}</button>
+                {currentUser?.role==="admin"&&<button style={g.btnP} onClick={()=>{setSettingsTab("billing");setPage("settings");}}>{lang==="en"?"See plans":"Ver planes"}</button>}
+              </div>
+            : <div style={{fontSize:13,color:TEXT2}}><i className="ti ti-robot" aria-hidden="true" style={{marginRight:6}}/>{lang==="en"
+                ? `AI scans this month: ${scansUsed} of ${BASIC_SCAN_LIMIT} (Basic plan)`
+                : `Escaneos con IA este mes: ${scansUsed} de ${BASIC_SCAN_LIMIT} (plan Básico)`}</div>)}
           {prev&&<div style={g.card}><div style={{padding:14,textAlign:"center"}}><img src={prev} alt="Invoice" style={{maxWidth:"100%",maxHeight:200,borderRadius:8,objectFit:"contain"}}/></div></div>}
           {file&&st!=="processing"&&<div style={{display:"flex",gap:10}}>
-            <button style={g.btnP} onClick={process}><i className="ti ti-robot"/>{t("analyzeAI",lang)}</button>
+            <button style={g.btnP} onClick={process} disabled={atScanLimit}><i className="ti ti-robot"/>{t("analyzeAI",lang)}</button>
             <button style={g.btnS} onClick={()=>{setFile(null);setPrev(null);setMsg("");}}>{t("cancel",lang)}</button>
           </div>}
           {st==="processing"&&<div style={{...g.card,padding:18}}>
@@ -5811,7 +5886,7 @@ function Settings() {
         : "Could not open the payment page. Try again or email soporte@chefcostapp.com.");
     }
   }
-  const atUserLimit = (plan==="trial"||plan==="starter") && users.length >= 3;
+  const atUserLimit = plan==="starter" && users.length >= BASIC_USER_LIMIT;
   // iOS grouped-list styles shared by the Settings tabs
   const SEC  = {fontSize:13,fontWeight:400,color:TEXT2,textTransform:"uppercase",letterSpacing:0.3,margin:"0 0 6px 16px"};
   const GRP  = {background:SURF,borderRadius:12,overflow:"hidden",border:`1px solid ${BDR}`};
@@ -6593,7 +6668,10 @@ export default function App() {
 
   const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab };
 
-  const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales:<Sales/>, settings:<Settings/> };
+  const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales: hasPremium(plan) ? <Sales/> : <PremiumLock
+      title={lang==="en"?"Sales is part of the Premium plan":"Ventas es parte del plan Premium"}
+      text={lang==="en"?"Upload your POS sales report and see what you really spend on food compared with what your recipes say.":"Sube el reporte de ventas de tu POS y ve cuánto gastas de verdad en comida comparado con lo que dicen tus recetas."}
+      points={lang==="en"?["Real and theoretical food cost by period","Menu engineering: which dishes to promote, fix or remove","Works with Square or any other POS"]:["Food cost real y teórico por período","Ingeniería de menú: qué platos promover, arreglar o quitar","Funciona con Square o cualquier otro POS"]}/>, settings:<Settings/> };
   const visibleNav = [...NAV.filter(n=>canAccess(n.id)), { id:"settings", icon:"ti-settings", es:"Configuración", en:"Settings" }];
 
   if (dbLoading) {
