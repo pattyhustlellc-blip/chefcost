@@ -17,6 +17,113 @@ async function loadProfile() {
   if (error) throw error;
   return data || null;
 }
+// Billing columns on restaurants (SQL 11). Only the Stripe webhook writes them.
+const BILL_COLS = "plan,trial_ends_at,subscription_status,current_period_end,billing_interval,stripe_subscription_id";
+const toBilling = (d) => ("trial_ends_at" in d) ? {
+  trialEndsAt: d.trial_ends_at || null, status: d.subscription_status || null,
+  periodEnd: d.current_period_end || null, interval: d.billing_interval || null, hasSub: !!d.stripe_subscription_id,
+} : null;
+// ─── READ-ONLY MODE (free trial or subscription ended) ──────────────────────────
+// The restaurant can still SEE everything, but nothing is saved: every insert / update /
+// upsert / delete is refused right here, before it leaves the browser, whatever screen
+// asked for it. Data is never deleted. Settings (language, currency) stay editable.
+const isReadOnly = (plan, b) => {
+  if (!b) return false;                      // billing columns not there yet: never lock
+  const live = !!b.hasSub && ["active","trialing","past_due"].includes(b.status);
+  if (live) return false;
+  if (b.hasSub) return true;                 // had a subscription and it ended
+  const trialEnd = b.trialEndsAt ? new Date(b.trialEndsAt).getTime() : null;
+  return plan === "trial" && trialEnd !== null && trialEnd <= Date.now();
+};
+let READ_ONLY = false;
+let VIEW_ONLY = false;                       // the user's permission on the current screen is "view"
+let onReadOnlyBlocked = null;
+const RO_OPEN_TABLES = ["app_settings"];
+const roText = (lang) => lang === "en"
+  ? "Your account is read-only. Pick a plan in Settings > Billing to edit again."
+  : "Tu cuenta está en solo lectura. Elige un plan en Configuración > Suscripción para volver a editar.";
+const permText = (lang) => lang === "en"
+  ? "You can only view this section. Ask your administrator for edit permission."
+  : "En esta sección solo puedes ver. Pide permiso de edición a tu administrador.";
+const blockText = (lang) => READ_ONLY ? roText(lang) : permText(lang);
+function blockedQuery() {
+  const res = { data: null, error: { message: blockText(READ_ONLY_LANG), code: "read_only" }, status: 403, count: null };
+  const chain = new Proxy(function () {}, {
+    get(_, k) { return k === "then" ? (ok, bad) => Promise.resolve(res).then(ok, bad) : () => chain; },
+    apply() { return chain; },
+  });
+  return chain;
+}
+let READ_ONLY_LANG = "es";
+const _rawFrom = supabase.from.bind(supabase);
+supabase.from = (table) => {
+  const q = _rawFrom(table);
+  if ((!READ_ONLY && !VIEW_ONLY) || RO_OPEN_TABLES.includes(table)) return q;
+  return new Proxy(q, {
+    get(t, k) {
+      if (k === "insert" || k === "update" || k === "upsert" || k === "delete") {
+        return () => { if (onReadOnlyBlocked) onReadOnlyBlocked(); return blockedQuery(); };
+      }
+      const v = t[k];
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  });
+};
+// Shows one notice (at most every 3 s) when something tried to save in read-only mode.
+function ReadOnlyNotice() {
+  const showToast = useToast();
+  const { lang } = useApp();
+  useEffect(() => {
+    let last = 0;
+    onReadOnlyBlocked = () => { const n = Date.now(); if (n - last > 3000) { last = n; showToast(blockText(lang), "info"); } };
+    return () => { onReadOnlyBlocked = null; };
+  }, [lang]);
+  return null;
+}
+
+// Plan Básico ("starter") limits. Every other plan has none: "pro", the free trial (a Premium
+// trial) and "owner" (the owner's own restaurant, set by hand in the database).
+const hasPremium = (plan) => plan !== "starter";
+const BASIC_SCAN_LIMIT = 20;
+const BASIC_USER_LIMIT = 3;
+async function countScansThisMonth(rid) {
+  const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
+  const { count, error } = await supabase.from("ai_scans").select("id", { count: "exact", head: true })
+    .eq("restaurant_id", rid).gte("created_at", start.toISOString());
+  return error ? null : (count || 0);   // null: the counter table is not there yet, so no limit
+}
+// Shown in place of a Premium screen on the Básico plan.
+function PremiumLock({ title, text, points }) {
+  const { lang, currentUser, setPage, setSettingsTab } = useApp();
+  const en = lang === "en";
+  return (
+    <div style={{ padding:20, display:"flex", justifyContent:"center" }}>
+      <div style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"28px 24px", maxWidth:520, width:"100%", display:"flex", flexDirection:"column", gap:14 }}>
+        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+          <i className="ti ti-lock" aria-hidden="true" style={{ fontSize:22, color:ACCENT }}/>
+          <span style={{ fontSize:12, fontWeight:600, color:ACCENT, textTransform:"uppercase", letterSpacing:0.4 }}>Premium</span>
+        </div>
+        <div style={{ fontSize:20, fontWeight:600, color:TEXT }}>{title}</div>
+        <div style={{ fontSize:14, color:TEXT2, lineHeight:1.5 }}>{text}</div>
+        {points && points.length > 0 && (
+          <ul style={{ margin:0, paddingLeft:0, listStyle:"none", display:"flex", flexDirection:"column", gap:8 }}>
+            {points.map((pt, i) => (
+              <li key={i} style={{ display:"flex", gap:8, fontSize:14, color:TEXT }}>
+                <i className="ti ti-check" aria-hidden="true" style={{ color:FC_OK, fontSize:16, flexShrink:0, marginTop:1 }}/>{pt}
+              </li>
+            ))}
+          </ul>
+        )}
+        {currentUser?.role === "admin"
+          ? <button style={{ ...g.btnP, alignSelf:"flex-start" }} onClick={() => { setSettingsTab("billing"); setPage("settings"); }}>
+              <i className="ti ti-crown" aria-hidden="true"/>{en ? "See plans" : "Ver planes"}
+            </button>
+          : <div style={{ fontSize:13, color:TEXT2 }}>{en ? "Ask your restaurant's administrator to upgrade to Premium." : "Pide al administrador de tu restaurante que pase al plan Premium."}</div>}
+      </div>
+    </div>
+  );
+}
+
 const isBadLogin = (e) => !!e && (e.code === "invalid_credentials" || /invalid login credentials/i.test(e.message || ""));
 
 const LOGO_URL = "https://i.ibb.co/848yS9KQ/CC-removebg-preview.png";
@@ -1043,9 +1150,10 @@ function Login() {
 
 // ─── DASHBOARD ───────────────────────────────────────────────────────────────
 function Dashboard() {
-  const { ingredients, recipes, lang, currency, setPage, inventoryDate } = useApp();
+  const { ingredients, recipes, lang, currency, setPage, inventoryDate, plan, currentUser, setSettingsTab } = useApp();
   const isMobile = useIsMobile();
   const [showAlerts, setShowAlerts] = useState(false);
+  const premium = hasPremium(plan);
   const calcs    = recipes.map(r => ({ ...r, ...calcRecipe(r, ingredients, recipes) }));
   const menuDishes = calcs.filter(r => r.recipe_type !== "prep" && !r.is_subrecipe);
   const impact   = priceRiseImpact(ingredients, recipes);
@@ -1184,7 +1292,11 @@ function Dashboard() {
           { icon:"ti-book",         label:lang==="en"?"Menu dishes":"Platos",        value:menuDishes.length,             sub:lang==="en"?"in menu":"en menú",           color:TEXT },
           { icon:"ti-currency-dollar", label:lang==="en"?"Avg cost":"Costo prom.",  value:fmt(avgCost,currency),         sub:lang==="en"?"per portion":"por porción",    color:TEXT },
           { icon:"ti-trending-up",  label:lang==="en"?"Price alerts":"Alertas",     value:priceUp.length,                sub: hitDishes.size>0 ? (lang==="en" ? `${hitDishes.size} dish${hitDishes.size===1?"":"es"} affected` : `${hitDishes.size} plato${hitDishes.size===1?"":"s"} afectado${hitDishes.size===1?"":"s"}`) : (lang==="en"?"rose in price":"subieron de precio"), color:priceUp.length>0?FC_ERR:FC_OK, onClick: priceUp.length>0?()=>setShowAlerts(true):null },
-        ];
+        ].map(k => (premium || k.icon !== "ti-trending-up") ? k : {
+          ...k, value:<i className="ti ti-lock" aria-label="Premium" style={{ fontSize:24, color:TEXT2 }}/>, color:TEXT2,
+          sub: lang==="en" ? "Premium plan" : "Plan Premium",
+          onClick: currentUser?.role==="admin" ? () => { setSettingsTab("billing"); setPage("settings"); } : null,
+        });
         return (
           <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
             <div style={{ display:"grid", gridTemplateColumns:`repeat(${isMobile?2:4},1fr)`, gap:8 }}>
@@ -1232,7 +1344,7 @@ function Dashboard() {
             )}
 
             {/* Price rises that pushed dishes over their food cost target */}
-            {crossedDishes.size > 0 && (
+            {premium && crossedDishes.size > 0 && (
               <div role="button" tabIndex={0} onKeyDown={e=>{ if(e.key==="Enter"||e.key===" ") setShowAlerts(true); }} style={{ background:SURF, border:`1px solid ${BDR}`, borderRadius:12, padding:"12px 16px", display:"flex", alignItems:"center", gap:12, cursor:"pointer" }} onClick={()=>setShowAlerts(true)}>
                 <i className="ti ti-trending-up" aria-hidden="true" style={{ fontSize:18, color:FC_ERR, flexShrink:0 }}/>
                 <div style={{ flex:1, minWidth:0 }}>
@@ -3170,8 +3282,21 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
 }
 
 function Invoices() {
-  const { invoices, setInvoices, ingredients, setIngredients, lang, currency, unitSystem, currentUser } = useApp();
+  const { invoices, setInvoices, ingredients, setIngredients, lang, currency, unitSystem, currentUser, plan, setPage, setSettingsTab } = useApp();
   const [activeTab, setActiveTab] = useState("upload");
+  // Básico plan: AI scans used this calendar month (null = not counted / no limit).
+  const limited = plan === "starter";
+  const [scansUsed, setScansUsed] = useState(null);
+  useEffect(() => {
+    if (!limited || !currentUser?.restaurant_id) { setScansUsed(null); return; }
+    let alive = true;
+    countScansThisMonth(currentUser.restaurant_id).then(n => { if (alive) setScansUsed(n); });
+    return () => { alive = false; };
+  }, [limited, currentUser?.restaurant_id]);
+  const atScanLimit = limited && scansUsed !== null && scansUsed >= BASIC_SCAN_LIMIT;
+  const scanLimitText = lang==="en"
+    ? `You used your ${BASIC_SCAN_LIMIT} AI scans for this month. You can still type invoices in Manual entry, or move to Premium to scan without a limit.`
+    : `Ya usaste tus ${BASIC_SCAN_LIMIT} escaneos con IA de este mes. Puedes escribir la factura en Entrada manual, o pasar a Premium para escanear sin límite.`;
   const [drag,setDrag]=useState(false);
   const [file,setFile]=useState(null);
   const [prev,setPrev]=useState(null);
@@ -3195,7 +3320,11 @@ function Invoices() {
   function hFile(f){if(!f)return;setFile(f);setSt("idle");setExt([]);setMsg("");if(f.type.startsWith("image/")){const r=new FileReader();r.onload=e=>setPrev(e.target.result);r.readAsDataURL(f);}else setPrev(null);}
 
   async function process(){
-    if(!file)return;setSt("processing");setPct(10);setMsg(lang==="en"?"Reading file...":"Leyendo archivo...");
+    if(!file)return;
+    if(READ_ONLY||VIEW_ONLY){setMsg(blockText(lang));return;}
+    const rid=currentUser?.restaurant_id;
+    if(limited){const n=await countScansThisMonth(rid);if(n!==null){setScansUsed(n);if(n>=BASIC_SCAN_LIMIT){setMsg(scanLimitText);return;}}}
+    setSt("processing");setPct(10);setMsg(lang==="en"?"Reading file...":"Leyendo archivo...");
     try{
       const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(",")[1]);r.onerror=rej;r.readAsDataURL(file)});
       setPct(40);setMsg(lang==="en"?"AI is analyzing your invoice...":"La IA está analizando tu factura...");
@@ -3210,6 +3339,8 @@ function Invoices() {
       const lastBrace = jsonText.lastIndexOf("}");
       if (firstBrace !== -1 && lastBrace !== -1) jsonText = jsonText.substring(firstBrace, lastBrace + 1);
       const parsed=JSON.parse(jsonText);
+      // Count the scan only once the AI has answered. If the counter table is missing, nothing breaks.
+      supabase.from("ai_scans").insert({restaurant_id:rid,created_by:currentUser?.name||null}).then(({error})=>{if(!error)setScansUsed(n=>n===null?n:n+1);});
       setPct(100);setMsg(lang==="en"?"Done!":"¡Listo!");
       setExt((parsed.items||[]).map((item,i)=>({...item,id:i,supplier:parsed.supplier||"Desconocido",date:parsed.date||new Date().toISOString().split("T")[0],unit_purchase:item.unit||"ct",unit_use:(item.pack_size&&[...UNITS_EN,...UNITS_ES].includes(item.pack_unit))?item.pack_unit:(item.unit||"ct"),pack_size:item.pack_size||null})));
       setSt("review");
@@ -3315,9 +3446,19 @@ function Invoices() {
             <div style={{fontSize:12,color:TEXT2}}>{t("photoOrPdf",lang)}</div>
             {!file&&<div style={{display:"flex",gap:8}}><span style={g.badge("gray")}><i className="ti ti-camera" aria-hidden="true"/>{lang==="en"?"Photo":"Foto"}</span><span style={g.badge("gray")}><i className="ti ti-file-type-pdf" aria-hidden="true"/>PDF</span></div>}
           </div>
+          {limited&&scansUsed!==null&&(atScanLimit
+            ? <div role="status" style={{background:WARN_BG,border:`1px solid ${WARN_BDR}`,borderRadius:12,padding:"12px 14px",display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+                <i className="ti ti-lock" aria-hidden="true" style={{fontSize:20,color:WARN_ICO,flexShrink:0}}/>
+                <div style={{flex:"1 1 220px",fontSize:13,color:TEXT,lineHeight:1.4}}>{scanLimitText}</div>
+                <button style={g.btnS} onClick={()=>{setActiveTab("manual");setMsg("");}}>{lang==="en"?"Manual entry":"Entrada manual"}</button>
+                {currentUser?.role==="admin"&&<button style={g.btnP} onClick={()=>{setSettingsTab("billing");setPage("settings");}}>{lang==="en"?"See plans":"Ver planes"}</button>}
+              </div>
+            : <div style={{fontSize:13,color:TEXT2}}><i className="ti ti-robot" aria-hidden="true" style={{marginRight:6}}/>{lang==="en"
+                ? `AI scans this month: ${scansUsed} of ${BASIC_SCAN_LIMIT} (Basic plan)`
+                : `Escaneos con IA este mes: ${scansUsed} de ${BASIC_SCAN_LIMIT} (plan Básico)`}</div>)}
           {prev&&<div style={g.card}><div style={{padding:14,textAlign:"center"}}><img src={prev} alt="Invoice" style={{maxWidth:"100%",maxHeight:200,borderRadius:8,objectFit:"contain"}}/></div></div>}
           {file&&st!=="processing"&&<div style={{display:"flex",gap:10}}>
-            <button style={g.btnP} onClick={process}><i className="ti ti-robot"/>{t("analyzeAI",lang)}</button>
+            <button style={g.btnP} onClick={process} disabled={atScanLimit}><i className="ti ti-robot"/>{t("analyzeAI",lang)}</button>
             <button style={g.btnS} onClick={()=>{setFile(null);setPrev(null);setMsg("");}}>{t("cancel",lang)}</button>
           </div>}
           {st==="processing"&&<div style={{...g.card,padding:18}}>
@@ -5692,8 +5833,9 @@ function RestaurantProfile() {
 }
 
 function Settings() {
-  const { currentUser, setUser, users, setUsers, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, ingredients, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate } = useApp();
-  const [tab,setTab]=useState("account");
+  const { currentUser, setUser, users, setUsers, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, ingredients, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab } = useApp();
+  const [tab,setTab]=useState(billingReturn || settingsTab==="billing" ? "billing" : "account");
+  useEffect(()=>{ if (settingsTab) setSettingsTab(null); },[]);
   const [editU,setEd]=useState(null);
   const [addNew,setAN]=useState(false);
   async function saveUser(u){
@@ -5729,7 +5871,23 @@ function Settings() {
     ...(currentUser.role==="admin"?[{id:"users",label:t("users",lang),icon:"ti-users"}]:[]),
     ...(currentUser.role==="admin"?[{id:"billing",label:lang==="en"?"Billing":"Suscripción",icon:"ti-credit-card"}]:[]),
   ];
-  const atUserLimit = (plan==="trial"||plan==="starter") && users.length >= 3;
+  const [billYearly,setBillYearly]=useState(false);
+  const [billBusy,setBillBusy]=useState(null);
+  // Opens Stripe's payment page (or the customer portal) through the Supabase "billing" function.
+  async function openBilling(body, key) {
+    setBillBusy(key);
+    try {
+      const { data, error } = await supabase.functions.invoke("billing", { body: { ...body, lang } });
+      if (error || !data?.url) throw error || new Error("no_url");
+      window.location.href = data.url;
+    } catch (e) {
+      setBillBusy(null);
+      alert(lang==="es"
+        ? "No se pudo abrir la página de pago. Intenta de nuevo o escríbenos a soporte@chefcostapp.com."
+        : "Could not open the payment page. Try again or email soporte@chefcostapp.com.");
+    }
+  }
+  const atUserLimit = plan==="starter" && users.length >= BASIC_USER_LIMIT;
   // iOS grouped-list styles shared by the Settings tabs
   const SEC  = {fontSize:13,fontWeight:400,color:TEXT2,textTransform:"uppercase",letterSpacing:0.3,margin:"0 0 6px 16px"};
   const GRP  = {background:SURF,borderRadius:12,overflow:"hidden",border:`1px solid ${BDR}`};
@@ -5972,26 +6130,48 @@ function Settings() {
 
       {tab==="billing"&&currentUser.role==="admin"&&(()=>{
         const es = lang==="es";
-        const PLAN_LABEL = { trial: es?"Prueba gratuita":"Free trial", starter: "Starter", pro: "Pro" };
+        // Plan ids stay "starter" / "pro" in the database; only the names shown change.
+        const PLAN_LABEL = { trial: es?"Prueba gratuita":"Free trial", starter: es?"Básico":"Basic", pro: "Premium", owner: "Premium" };
         const TIERS = [
           {
-            id:"starter", name:"Starter", price:"$19", period:es?"/mes":"/month",
-            tagline: es?"Para cocinas pequeñas que quieren controlar su costo":"For small kitchens getting serious about food cost",
+            id:"starter", name:es?"Básico":"Basic", monthly:39, yearly:390,
+            tagline: es?"Para controlar el costo de tus recetas y tu inventario":"Control your recipe costs and inventory",
             features: es
-              ? ["Hasta 3 miembros del equipo","Ingredientes y recetas ilimitados","Calculadora de costos con % merma","Fichas técnicas en PDF","Exportar a Excel (ingredientes y recetas)","Dashboard con alertas de costo","Gráficas de tendencia de precios","Motor de precio sugerido","Seguimiento de objetivo de costo"]
-              : ["Up to 3 team members","Unlimited ingredients & recipes","Cost calculator with waste %","PDF recipe cards","Excel export (ingredients & recipes)","Dashboard with cost alerts","Price trend sparklines","Suggested pricing engine","Food cost target tracking"],
+              ? ["Ingredientes, recetas y sub-recetas ilimitados","Costo por porción con % de merma","Inventario y registro de mermas","Escáner de facturas con IA: hasta 20 al mes","Fichas de receta en PDF y exportar a Excel","Hasta 3 miembros del equipo"]
+              : ["Unlimited ingredients, recipes and sub-recipes","Cost per portion with waste %","Inventory counts and waste log","AI invoice scanner: up to 20 a month","PDF recipe cards and Excel export","Up to 3 team members"],
           },
           {
-            id:"pro", name:"Pro", price:"$49", period:es?"/mes":"/month",
-            tagline: es?"Para restaurantes con varios locales y equipos grandes":"For multi-location restaurants & larger teams",
+            id:"pro", name:"Premium", monthly:69, yearly:690,
+            tagline: es?"Para ver tu food cost real y ganar más por plato":"See your real food cost and earn more per dish",
             features: es
-              ? ["Miembros del equipo ilimitados","Todo lo de Starter","Escáner de facturas (entrada de costos con IA)","Conteos e inventarios valorados","Registro de desperdicio y reportes","Lista de compras con separación por proveedor","Seguimiento de cuentas por pagar","Integración KDS (próximamente)"]
-              : ["Unlimited team members","Everything in Starter","Invoice scanner (AI cost entry)","Inventory counts & valuation","Waste log & reporting","Shopping list with supplier split","Accounts payable tracker","KDS integration (coming soon)"],
+              ? ["Todo lo del plan Básico","Escáner de facturas sin límite","Ventas: sube el reporte de tu POS","Food cost real y teórico por período","Ingeniería de menú","Alertas de subida de precios","Miembros del equipo ilimitados"]
+              : ["Everything in Basic","Unlimited invoice scanning","Sales: upload your POS report","Real and theoretical food cost by period","Menu engineering","Price-rise alerts","Unlimited team members"],
           },
         ];
-        const upgradeMsg = es?"¡Pago próximamente! Escríbenos a hello@chefcost.app para mejorar tu plan.":"Payment coming soon! Contact us at hello@chefcost.app to upgrade.";
+        const now = Date.now();
+        const trialEnd = billing?.trialEndsAt ? new Date(billing.trialEndsAt).getTime() : null;
+        const trialDays = trialEnd ? Math.max(0, Math.ceil((trialEnd-now)/86400000)) : null;
+        const st = billing?.status;
+        const liveSub = !!billing?.hasSub && ["active","trialing","past_due"].includes(st);
+        const ended = readOnly;
+        const fmtDate = (d) => new Date(d).toLocaleDateString(es?"es":"en",{day:"numeric",month:"long",year:"numeric"});
+        const badge = ended ? [es?"Vencido":"Expired",FC_ERR,"rgba(196,43,28,0.10)"]
+          : st==="past_due" ? [es?"Pago pendiente":"Payment due",FC_WARN,"rgba(157,93,0,0.12)"]
+          : [es?"Activo":"Active",FC_OK,"rgba(15,123,15,0.10)"];
+        const RETURN_MSG = {
+          success: [FC_OK,"ti-circle-check",es?"¡Gracias! Recibimos tu pago. Tu plan se activa en unos segundos.":"Thank you! We received your payment. Your plan turns on in a few seconds."],
+          cancel:  [TEXT2,"ti-info-circle",es?"No se completó el pago. No se hizo ningún cargo.":"Payment was not completed. You were not charged."],
+          portal:  [TEXT2,"ti-info-circle",es?"Listo. Los cambios de tu suscripción pueden tardar unos segundos en verse aquí.":"Done. Changes to your subscription can take a few seconds to show here."],
+        };
         return (
           <div style={PAGE}>
+            {billingReturn&&RETURN_MSG[billingReturn]&&(
+              <div role="status" style={{...GRP,display:"flex",alignItems:"center",gap:10,padding:"12px 16px"}}>
+                <i className={`ti ${RETURN_MSG[billingReturn][1]}`} aria-hidden="true" style={{fontSize:20,color:RETURN_MSG[billingReturn][0]}}/>
+                <span style={{flex:1,fontSize:14,color:TEXT,lineHeight:1.4}}>{RETURN_MSG[billingReturn][2]}</span>
+                <button onClick={()=>setBillingReturn(null)} aria-label={es?"Cerrar":"Close"} style={{border:"none",background:"none",cursor:"pointer",color:TEXT2,fontSize:18,padding:4}}><i className="ti ti-x" aria-hidden="true"/></button>
+              </div>
+            )}
             <div>
               <h2 style={SEC}>{es?"Plan actual":"Current plan"}</h2>
               <div style={GRP}>
@@ -6000,17 +6180,37 @@ function Settings() {
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
                       <span style={{fontSize:17,fontWeight:600,color:TEXT}}>{PLAN_LABEL[plan]||plan}</span>
-                      <span style={{fontSize:11,fontWeight:600,color:FC_OK,background:"rgba(15,123,15,0.10)",padding:"2px 8px",borderRadius:99}}>{es?"Activo":"Active"}</span>
+                      <span style={{fontSize:11,fontWeight:600,color:badge[1],background:badge[2],padding:"2px 8px",borderRadius:99}}>{badge[0]}</span>
                     </div>
                     <div style={{fontSize:13,color:TEXT2,marginTop:2,lineHeight:1.4}}>
-                      {plan==="trial"
-                        ? (es?"Estás en la prueba gratuita. Mejora tu plan para desbloquear todo.":"You're on the free trial. Upgrade to unlock all features.")
+                      {ended
+                        ? (plan==="trial"
+                            ? (es?"Tu prueba gratis terminó. Tus datos siguen guardados: puedes verlos, y para editar elige un plan.":"Your free trial has ended. Your data is safe: you can still see it, and to edit again pick a plan.")
+                            : (es?"Tu suscripción terminó. Tus datos siguen guardados: puedes verlos, y para editar elige un plan.":"Your subscription has ended. Your data is safe: you can still see it, and to edit again pick a plan."))
+                        : st==="past_due"
+                        ? (es?"No pudimos cobrar tu último pago. Actualiza tu tarjeta en Administrar suscripción.":"We could not charge your last payment. Update your card in Manage subscription.")
+                        : plan==="trial"
+                        ? (trialDays!==null
+                            ? (es?`Te ${trialDays===1?"queda 1 día":`quedan ${trialDays} días`} de prueba gratis con todo lo de Premium. Elige un plan para seguir.`:`${trialDays===1?"1 day":`${trialDays} days`} left in your free trial with everything in Premium. Pick a plan to continue.`)
+                            : (es?"Prueba gratuita de 14 días con todo lo de Premium. Elige un plan para seguir.":"14-day free trial with everything in Premium. Pick a plan to continue."))
                         : plan==="starter"
-                        ? (es?"Hasta 3 miembros · Todas las funciones Starter.":"Up to 3 team members · All Starter features.")
-                        : (es?"Miembros ilimitados · Todas las funciones Pro.":"Unlimited members · All Pro features.")}
+                        ? (es?"Hasta 3 miembros · Todas las funciones del plan Básico.":"Up to 3 team members · All Basic features.")
+                        : (es?"Miembros ilimitados · Todas las funciones Premium.":"Unlimited members · All Premium features.")}
+                      {liveSub&&billing.periodEnd&&!ended&&st!=="past_due"&&(
+                        <div style={{marginTop:2}}>{(billing.interval==="year"?(es?"Pago anual":"Billed yearly"):(es?"Pago mensual":"Billed monthly"))+" · "+(es?"se renueva el ":"renews on ")+fmtDate(billing.periodEnd)}</div>
+                      )}
                     </div>
                   </div>
                 </div>
+                {liveSub&&(
+                  <div style={{...ROW,padding:"12px 16px",flexWrap:"wrap"}}>
+                    {sep(16)}
+                    <span style={{flex:"1 1 200px",fontSize:13,color:TEXT2,lineHeight:1.4}}>{es?"Cambia de plan, actualiza tu tarjeta, descarga facturas o cancela.":"Change plan, update your card, download invoices or cancel."}</span>
+                    <button style={{...g.btnS}} disabled={!!billBusy} onClick={()=>openBilling({action:"portal"},"portal")}>
+                      <i className="ti ti-external-link" aria-hidden="true"/>{billBusy==="portal"?(es?"Abriendo…":"Opening…"):(es?"Administrar suscripción":"Manage subscription")}
+                    </button>
+                  </div>
+                )}
                 {(plan==="trial"||plan==="starter")&&(
                   <div style={{...ROW,padding:"12px 16px"}}>
                     {sep(16)}
@@ -6027,10 +6227,18 @@ function Settings() {
             </div>
 
             <div>
-              <h2 style={SEC}>{es?"Planes":"Plans"}</h2>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",marginBottom:8}}>
+                <h2 style={{...SEC,margin:0}}>{es?"Planes":"Plans"}</h2>
+                <div role="group" aria-label={es?"Forma de pago":"Billing period"} style={{display:"inline-flex",background:"#E5E5EA",borderRadius:9,padding:2}}>
+                  {[[false,es?"Mensual":"Monthly"],[true,es?"Anual · 2 meses gratis":"Yearly · 2 months free"]].map(([y,l])=>(
+                    <button key={String(y)} aria-pressed={billYearly===y} onClick={()=>setBillYearly(y)}
+                      style={{border:"none",cursor:"pointer",borderRadius:7,padding:"6px 12px",fontSize:13,fontWeight:billYearly===y?600:500,background:billYearly===y?SURF:"transparent",color:TEXT,boxShadow:billYearly===y?"0 1px 2px rgba(0,0,0,0.12)":"none",fontFamily:"inherit"}}>{l}</button>
+                  ))}
+                </div>
+              </div>
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:12}}>
                 {TIERS.map(tier=>{
-                  const isCurrent = plan===tier.id;
+                  const isCurrent = plan===tier.id && !ended;
                   return (
                     <div key={tier.id} style={{...GRP,border:`${isCurrent?2:1}px solid ${isCurrent?ACCENT:BDR}`,display:"flex",flexDirection:"column"}}>
                       <div style={{padding:"16px 18px 14px"}}>
@@ -6039,9 +6247,10 @@ function Settings() {
                           {isCurrent&&<span style={{fontSize:11,fontWeight:600,color:"#fff",background:ACCENT,padding:"2px 8px",borderRadius:99}}>{es?"Tu plan":"Your plan"}</span>}
                         </div>
                         <div style={{display:"flex",alignItems:"baseline",gap:2,margin:"6px 0 4px"}}>
-                          <span style={{fontSize:32,fontWeight:700,color:TEXT,letterSpacing:-0.5}}>{tier.price}</span>
-                          <span style={{fontSize:13,color:TEXT2}}>{tier.period}</span>
+                          <span style={{fontSize:32,fontWeight:700,color:TEXT,letterSpacing:-0.5}}>${billYearly?tier.yearly:tier.monthly}</span>
+                          <span style={{fontSize:13,color:TEXT2}}>{billYearly?(es?"/año":"/year"):(es?"/mes":"/month")}</span>
                         </div>
+                        {billYearly&&<div style={{fontSize:12,color:FC_OK,fontWeight:600,marginBottom:4}}>{es?`Equivale a $${(tier.yearly/12).toFixed(2)}/mes · ahorras $${tier.monthly*12-tier.yearly}`:`Works out to $${(tier.yearly/12).toFixed(2)}/month · save $${tier.monthly*12-tier.yearly}`}</div>}
                         <div style={{fontSize:13,color:TEXT2,lineHeight:1.4}}>{tier.tagline}</div>
                       </div>
                       <ul style={{listStyle:"none",margin:0,padding:"12px 18px",borderTop:`1px solid ${BDR}`,flex:1,display:"flex",flexDirection:"column",gap:8}}>
@@ -6058,7 +6267,13 @@ function Settings() {
                       <div style={{padding:"12px 18px 16px"}}>
                         {isCurrent
                           ? <div style={{fontSize:13,color:TEXT2,textAlign:"center",padding:"8px 0"}}><i className="ti ti-check" aria-hidden="true" style={{color:FC_OK,marginRight:4}}/>{es?"Este es tu plan actual":"This is your current plan"}</div>
-                          : <button style={{...g.btnP,width:"100%",justifyContent:"center"}} onClick={()=>alert(upgradeMsg)}><i className="ti ti-arrow-up" aria-hidden="true"/>{es?`Mejorar a ${tier.name}`:`Upgrade to ${tier.name}`}</button>}
+                          : <button style={{...(tier.id==="starter"&&plan==="pro"?g.btnS:g.btnP),width:"100%",justifyContent:"center"}} disabled={!!billBusy} onClick={()=>openBilling({action:"checkout",plan:tier.id,interval:billYearly?"year":"month"},tier.id)}>{billBusy===tier.id
+                              ? <>{es?"Abriendo…":"Opening…"}</>
+                              : ended&&plan===tier.id
+                              ? <>{es?`Reactivar ${tier.name}`:`Reactivate ${tier.name}`}</>
+                              : tier.id==="starter"&&plan==="pro"
+                              ? <>{es?`Cambiar a ${tier.name}`:`Switch to ${tier.name}`}</>
+                              : <><i className="ti ti-arrow-up" aria-hidden="true"/>{es?`Mejorar a ${tier.name}`:`Upgrade to ${tier.name}`}</>}</button>}
                       </div>
                     </div>
                   );
@@ -6078,7 +6293,7 @@ function Settings() {
                   <button style={{...g.btnS,minHeight:36,padding:"6px 14px"}} onClick={()=>alert(es?"¡Te avisamos cuando el KDS esté listo!":"We'll let you know when KDS is ready!")}><i className="ti ti-bell" aria-hidden="true"/>{es?"Avisarme":"Notify me"}</button>
                 </div>
               </div>
-              <p style={{...FOOT,textAlign:"center"}}>{es?"¿Preguntas sobre tu plan? ":"Questions about your plan? "}<b style={{color:TEXT}}>hello@chefcost.app</b></p>
+              <p style={{...FOOT,textAlign:"center"}}>{es?"¿Preguntas sobre tu plan? ":"Questions about your plan? "}<b style={{color:TEXT}}>soporte@chefcostapp.com</b></p>
             </div>
           </div>
         );
@@ -6341,6 +6556,9 @@ export default function App() {
   const [restaurantName, setRestaurantName] = useState("");
   const [restaurantLogo, setRestaurantLogo] = useState(null);
   const [plan, setPlan] = useState("trial"); // "trial" | "starter" | "pro"
+  const [billing, setBilling] = useState(null); // Stripe state of the restaurant (SQL 11); null until known
+  const [billingReturn, setBillingReturn] = useState(null); // "success" | "cancel" | "portal" after coming back from Stripe
+  const [settingsTab, setSettingsTab] = useState(null); // open Settings on a given tab (e.g. "billing")
   const [inventoryDate, setInventoryDate] = useState(""); // YYYY-MM-DD
   const [page,        setPage]        = useState("dashboard");
   const [dbLoading,   setDbLoading]   = useState(true);
@@ -6396,12 +6614,14 @@ export default function App() {
           setShoppingSubmittedBy(subRes.data.shopping_submitted_by||"");
         }
         // Load restaurant name + plan
-        let restRes = await supabase.from("restaurants").select("name,plan,logo").eq("id", rid).single();
+        let restRes = await supabase.from("restaurants").select("name,logo," + BILL_COLS).eq("id", rid).single();
+        if (restRes.error) restRes = await supabase.from("restaurants").select("name,plan,logo").eq("id", rid).single();
         if (restRes.error) restRes = await supabase.from("restaurants").select("name,plan").eq("id", rid).single();
         if (!restRes.error && restRes.data) {
           setRestaurantName(restRes.data.name || "");
           setRestaurantLogo(restRes.data.logo || null);
           setPlan(restRes.data.plan || "trial");
+          setBilling(toBilling(restRes.data));
         }
       } catch (e) {
         setDbError(e.message || String(e));
@@ -6415,17 +6635,44 @@ export default function App() {
   // Re-run when someone logs in (or switches restaurant), not only on first page load.
   }, [currentUser?.restaurant_id]);
 
+  // Plan and payment state, read again after coming back from Stripe (the webhook may take a few seconds).
+  async function refreshBilling() {
+    const rid = currentUser?.restaurant_id;
+    if (!rid) return;
+    const r = await supabase.from("restaurants").select(BILL_COLS).eq("id", rid).single();
+    if (!r.error && r.data) { setPlan(r.data.plan || "trial"); setBilling(toBilling(r.data)); }
+  }
+  useEffect(() => {
+    if (!currentUser?.restaurant_id) return;
+    let back = null;
+    try { back = new URLSearchParams(window.location.search).get("billing"); } catch(e) {}
+    if (!["success","cancel","portal"].includes(back)) return;
+    try { window.history.replaceState(null, "", window.location.pathname); } catch(e) {}
+    setBillingReturn(back);
+    setPage("settings");
+    const timers = [2000, 5000, 10000, 20000].map(ms => setTimeout(refreshBilling, ms));
+    return () => timers.forEach(clearTimeout);
+  }, [currentUser?.restaurant_id]);
+
   function completeOnboarding() {
     try { localStorage.setItem("chefcost_ob_" + (currentUser?.restaurant_id||""), "1"); } catch(e) {}
     setOnboardingDone(true);
   }
 
+  const readOnly = !!currentUser && isReadOnly(plan, billing);
+  READ_ONLY = readOnly;
+  READ_ONLY_LANG = lang;
+
   const canAccess = (id) => !currentUser ? false : currentUser.role==="admin" ? true : !!currentUser.permissions[id];
   const canEdit   = (id) => !currentUser ? false : currentUser.role==="admin" ? true : currentUser.permissions[id]==="edit";
+  VIEW_ONLY = !!currentUser && page!=="settings" && !canEdit(page);
 
-  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate };
+  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab };
 
-  const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales:<Sales/>, settings:<Settings/> };
+  const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales: hasPremium(plan) ? <Sales/> : <PremiumLock
+      title={lang==="en"?"Sales is part of the Premium plan":"Ventas es parte del plan Premium"}
+      text={lang==="en"?"Upload your POS sales report and see what you really spend on food compared with what your recipes say.":"Sube el reporte de ventas de tu POS y ve cuánto gastas de verdad en comida comparado con lo que dicen tus recetas."}
+      points={lang==="en"?["Real and theoretical food cost by period","Menu engineering: which dishes to promote, fix or remove","Works with Square or any other POS"]:["Food cost real y teórico por período","Ingeniería de menú: qué platos promover, arreglar o quitar","Funciona con Square o cualquier otro POS"]}/>, settings:<Settings/> };
   const visibleNav = [...NAV.filter(n=>canAccess(n.id)), { id:"settings", icon:"ti-settings", es:"Configuración", en:"Settings" }];
 
   if (dbLoading) {
@@ -6455,6 +6702,7 @@ export default function App() {
   return (
     <AppCtx.Provider value={ctx}>
       <ToastProvider>
+      <ReadOnlyNotice/>
       <div style={{ minHeight:"100vh", background:BG, color:TEXT, fontFamily:"-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',system-ui,sans-serif" }}>
         <style>{`
           @keyframes spin { to { transform:rotate(360deg); } }
@@ -6527,9 +6775,9 @@ export default function App() {
                   {page==="settings" ? (lang==="es"?"Configuración":"Settings") : visibleNav.find(n=>n.id===page)?.[lang==="es"?"es":"en"] || ""}
                 </span>
                 <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-                  {page!=="settings" && !canEdit(page) && canAccess(page) && (
+                  {page!=="settings" && (readOnly || !canEdit(page)) && canAccess(page) && (
                     <span style={{ fontSize:10, color:"#0062CC", background:"rgba(0,98,204,0.08)", padding:"3px 8px", borderRadius:4, fontWeight:600 }}>
-                      <i className="ti ti-eye" style={{ marginRight:4 }}/>Solo lectura
+                      <i className="ti ti-eye" style={{ marginRight:4 }}/>{lang==="en"?"Read-only":"Solo lectura"}
                     </span>
                   )}
                   {!isMobile&&<span style={{ fontSize:11, color:TEXT2 }}>
@@ -6541,6 +6789,28 @@ export default function App() {
 
               {/* Page content */}
               <div style={{ flex:1, overflowY:"auto" }}>
+                {readOnly && page!=="settings" && (
+                  <div role="status" style={{ margin:isMobile?"12px 16px 0":"16px 22px 0", background:WARN_BG, border:`1px solid ${WARN_BDR}`, borderRadius:12, padding:"12px 14px", display:"flex", alignItems:"center", gap:12, flexWrap:"wrap" }}>
+                    <i className="ti ti-lock" aria-hidden="true" style={{ fontSize:20, color:WARN_ICO, flexShrink:0 }}/>
+                    <div style={{ flex:"1 1 220px", minWidth:0 }}>
+                      <div style={{ fontSize:14, fontWeight:600, color:TEXT }}>
+                        {billing?.hasSub
+                          ? (lang==="en"?"Your subscription has ended":"Tu suscripción terminó")
+                          : (lang==="en"?"Your free trial has ended":"Tu prueba gratis terminó")}
+                      </div>
+                      <div style={{ fontSize:13, color:TEXT2, lineHeight:1.4 }}>
+                        {currentUser.role==="admin"
+                          ? (lang==="en"?"Your data is safe and you can still see it. To edit again, pick a plan.":"Tus datos están guardados y puedes verlos. Para volver a editar, elige un plan.")
+                          : (lang==="en"?"Your data is safe and you can still see it. Ask your restaurant's administrator to pick a plan.":"Tus datos están guardados y puedes verlos. Pide al administrador de tu restaurante que elija un plan.")}
+                      </div>
+                    </div>
+                    {currentUser.role==="admin" && (
+                      <button style={{ ...g.btnP }} onClick={()=>{ setSettingsTab("billing"); setPage("settings"); }}>
+                        {lang==="en"?"Pick a plan":"Elegir plan"}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {canAccess(page)||page==="settings"
                   ? PAGES[page]||null
                   : <div style={{ display:"flex", alignItems:"center", justifyContent:"center", flexDirection:"column", gap:14, color:TEXT2, padding:60 }}>
