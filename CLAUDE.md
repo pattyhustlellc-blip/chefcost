@@ -72,7 +72,7 @@ Order Guide specifics: par levels are stored in the browser's localStorage (`che
 - The AI proxy Worker was an open proxy (any origin, any request). The hardened version in `cloudflare/chefcost-proxy/worker.js` checks the origin, fixes the model and token cap, and with the Worker variable `REQUIRE_AUTH=on` only serves signed-in ChefCost users (the app sends the Supabase session token). Deploy order matters: Worker first (without REQUIRE_AUTH), then the app, then turn REQUIRE_AUTH on.
 - Billing has no payment flow: Upgrade buttons only show an alert, `restaurants.plan` is changed by hand, and trials never expire. In-app prices ($19 Starter / $49 Pro) differ from the landing page ($29); Hector has not decided which is right.
 - `src/App.jsx` is a single 5,000-line file; splitting it is a good future task but needs a plan.
-- Production URL is still unconfirmed. Checked 2026-12-20: `patty-hustle.vercel.app` is a different site (Patty Hustle's Next.js website, not ChefCost); `chef-cost-app-woad.vercel.app` serves an OLD ChefCost build (neon green #39ff6a theme), so it does not track `main`. Ask Hector for the URL he and his customers use before checking a deploy.
+- **Production URLs (confirmed 2026-12-31):** `app.chefcostapp.com` (custom domain, CNAME in Cloudflare set to DNS only) and `chefcost-cyan.vercel.app` (Vercel's own address); both serve `main`. The root `chefcostapp.com` is reserved for the landing page and has no web record yet (only the email MX records; do not touch them). Older addresses `patty-hustle.vercel.app` (Patty Hustle's website) and `chef-cost-app-woad.vercel.app` (an old ChefCost build) are not ChefCost production.
 
 ## More context
 
