@@ -1604,10 +1604,13 @@ function priceHistoryPoints(ingredient) {
   let history = [];
   try { history = JSON.parse(ingredient.price_history || "[]"); } catch (e) { history = []; }
   if (!Array.isArray(history)) history = [];
-  const pts = history.map(h => ({ date: h.date || null, price: parseFloat(h.price) || 0 })).filter(p => p.price > 0);
+  // An entry is a price change on h.date, from h.price to the next price. If it says where the change
+  // came from (h.src: "inv" = an invoice, "edit" = edited by hand), that belongs to the NEXT point.
+  const via = (h) => h && h.src ? { src: h.src, inv: h.inv ?? null, sup: h.sup || "", invDate: h.invDate || null, by: h.by || "" } : null;
+  const pts = history.map((h, i) => ({ date: h.date || null, price: parseFloat(h.price) || 0, via: i > 0 ? via(history[i - 1]) : null })).filter(p => p.price > 0);
   const prevP = parseFloat(ingredient.prev_price) || 0, curP = parseFloat(ingredient.price) || 0;
   if (pts.length === 0 && prevP > 0 && prevP !== curP) pts.push({ date: null, price: prevP });
-  if (curP > 0) pts.push({ date: new Date().toISOString().slice(0, 10), price: curP, current: true });
+  if (curP > 0) pts.push({ date: new Date().toISOString().slice(0, 10), price: curP, current: true, via: via(history[history.length - 1]) });
   return pts;
 }
 const trendColor = (first, last) => last > first ? FC_ERR : last < first ? FC_OK : "#8E8E93"; // up is bad for cost
@@ -1639,7 +1642,7 @@ function PriceSparkline({ ingredient, onOpen, lang }) {
 }
 
 function PriceHistoryModal({ ingredient, onClose }) {
-  const { lang, currency } = useApp();
+  const { lang, currency, invoices, setPage, setOpenInvoiceId } = useApp();
   const en = lang === "en";
   const [hover, setHover] = useState(null);
   const [W, setW] = useState(560);            // drawn at the real width so text stays 12px on phones
@@ -1753,7 +1756,19 @@ function PriceHistoryModal({ ingredient, onClose }) {
             <tbody>
               {rows.map((r, i) => (
                 <tr key={i}>
-                  <td style={{ ...g.td, borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>{r.current ? (en ? "Today (current)" : "Hoy (actual)") : fmtDate(r.date)}</td>
+                  <td style={{ ...g.td, borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>
+                    <div>{r.current ? (en ? "Today (current)" : "Hoy (actual)") : fmtDate(r.date)}</div>
+                    {r.via && (() => {
+                      if (r.via.src === "edit") return <div style={{ fontSize: 12, color: TEXT2, marginTop: 2 }}><i className="ti ti-pencil" aria-hidden="true" style={{ marginRight: 4 }}/>{en ? "Edited by hand" : "Editado a mano"}{r.via.by ? (en ? ` by ${r.via.by}` : ` por ${r.via.by}`) : ""}</div>;
+                      const inv = (invoices || []).find(x => x.id === r.via.inv);
+                      const label = (en ? "Invoice" : "Factura") + (r.via.sup ? ` · ${r.via.sup}` : "") + (r.via.invDate ? ` · ${fmtDate(r.via.invDate)}` : "");
+                      return inv
+                        ? <button onClick={() => { setOpenInvoiceId(inv.id); setPage("invoices"); onClose(); }} style={{ background: "none", border: "none", padding: "4px 0", minHeight: 24, cursor: "pointer", color: "#0062CC", fontSize: 12, textAlign: "left", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 4 }}>
+                            <i className="ti ti-receipt" aria-hidden="true"/>{label}
+                          </button>
+                        : <div style={{ fontSize: 12, color: TEXT2, marginTop: 2 }}><i className="ti ti-receipt" aria-hidden="true" style={{ marginRight: 4 }}/>{label}{r.via.inv ? (en ? " (deleted)" : " (borrada)") : ""}</div>;
+                    })()}
+                  </td>
                   <td style={{ ...g.td, textAlign: "right", fontWeight: 600, borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>{money(r.price)}</td>
                   <td style={{ ...g.td, textAlign: "right", borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>
                     {r.diff == null || Math.abs(r.diff) < 0.05 ? <span style={{ color: TEXT2 }}>—</span> : <span style={g.pp(r.diff > 0, false)}>{r.diff > 0 ? "+" : "-"}{Math.abs(r.diff).toFixed(1)}%</span>}
@@ -1871,7 +1886,7 @@ function Ingredients() {
       const lastEntry = priceHistory[priceHistory.length-1];
       const oldPrice = parseFloat(existing?.price)||0;
       if (oldPrice > 0 && oldPrice !== newPrice) {
-        priceHistory = [...priceHistory, { date: new Date().toISOString().slice(0,10), price: oldPrice }];
+        priceHistory = [...priceHistory, { date: new Date().toISOString().slice(0,10), price: oldPrice, src: "edit", by: currentUser?.name || "" }];
         if (priceHistory.length > 12) priceHistory = priceHistory.slice(-12); // keep last 12 entries
       }
     } else {
@@ -2433,7 +2448,7 @@ function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", sho
           : (lang==="en"?"per portion":"por porción")}</div>
       </div>
       <div class="cost-cell accent-bg">
-        <div class="cost-label">${T.sugPrice} <span class="cost-badge">${recipe.target_margin ? `${recipe.target_margin}% FC` : "30% FC"}</span></div>
+        <div class="cost-label">${T.sugPrice} <span class="cost-badge">${recipe.target_margin ? `${Math.round(100 - recipe.target_margin)}% FC` : "30% FC"}</span></div>
         <div class="cost-value">${sugP ? `${currency}${sugP.toFixed(2)}` : "—"}</div>
         <div class="cost-sub">${lang==="en"?"recommended price":"precio recomendado"}</div>
       </div>
@@ -3284,7 +3299,8 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
 // ─── INVOICES ────────────────────────────────────────────────────────────────
 function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice, g, t, ACCENT, BDR, SURF2}) {
   const { currency } = useApp();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => !!selectedInv && group.invoices.some(i => i.id === selectedInv.id));
+  useEffect(() => { if (selectedInv && group.invoices.some(i => i.id === selectedInv.id)) setOpen(true); }, [selectedInv?.id]);
   return (
     <div style={{borderBottom:`1px solid ${BDR}`}}>
       <div role="button" tabIndex={0} aria-expanded={open} onKeyDown={e=>{ if(e.key==="Enter"||e.key===" ") setOpen(v=>!v); }} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 16px",minHeight:48,cursor:"pointer",background:"transparent"}} onClick={()=>setOpen(v=>!v)}>
@@ -3304,7 +3320,7 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
           </tr></thead>
           <tbody>{group.invoices.map(inv=>(
             <React.Fragment key={inv.id}>
-              <tr onMouseEnter={e=>e.currentTarget.style.background=SURF2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
+              <tr id={`inv-row-${inv.id}`} onMouseEnter={e=>e.currentTarget.style.background=SURF2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                 <td style={g.td}>{inv.date}</td><td style={g.td}>{inv.supplier}</td>
                 <td style={g.td}>{inv.items} {lang==="en"?"ing.":"ing."}</td>
                 <td style={{...g.td,fontWeight:600}}>{inv.total}</td>
@@ -3379,6 +3395,15 @@ function Invoices() {
   const [msg,setMsg]=useState("");
   const [ext,setExt]=useState([]);
   const [selectedInv, setSelectedInv] = useState(null);
+  const { openInvoiceId, setOpenInvoiceId } = useApp();
+  useEffect(() => {
+    if (!openInvoiceId) return;
+    const inv = invoices.find(x => x.id === openInvoiceId);
+    setOpenInvoiceId(null);
+    if (!inv) return;
+    setSelectedInv(inv);
+    setTimeout(() => document.getElementById("inv-row-" + inv.id)?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
+  }, [openInvoiceId]);
   const ref=useRef();
   const _du = defaultUnits(unitSystem);
   const blankItem = {id:Date.now(),name:"",category:"otros",qty:"",unit_purchase:_du.unit_purchase,unit_use:_du.unit_use,pack_size:"",unit_price:"",total:"",supplier:"",grouped:false};
@@ -3442,7 +3467,7 @@ function Invoices() {
         try { hist = JSON.parse(ex.price_history || "[]"); } catch(e) { hist = []; }
         if (!Array.isArray(hist)) hist = [];
         const oldP = parseFloat(ex.price) || 0;
-        if (oldP > 0 && Math.abs(oldP - plan.price) > 1e-9) hist = [...hist, { date: new Date().toISOString().slice(0,10), price: oldP }].slice(-12);
+        if (oldP > 0 && Math.abs(oldP - plan.price) > 1e-9) hist = [...hist, { date: new Date().toISOString().slice(0,10), price: oldP, src: "inv", inv: invData.id, sup: supplier, invDate: invData.date }].slice(-12);
         const updateFields = { prev_price:ex.price, price:plan.price, ...(plan.pack_size != null ? { pack_size:plan.pack_size } : {}), price_history: JSON.stringify(hist) };
         const res = await saveIngredientRow("update", updateFields, ex.id);
         if (!res.error) {
@@ -6632,6 +6657,7 @@ export default function App() {
   const [plan, setPlan] = useState("trial"); // "trial" | "starter" | "pro"
   const [billing, setBilling] = useState(null); // Stripe state of the restaurant (SQL 11); null until known
   const [billingReturn, setBillingReturn] = useState(null); // "success" | "cancel" | "portal" after coming back from Stripe
+  const [openInvoiceId, setOpenInvoiceId] = useState(null); // open Invoices on this invoice (from a price change)
   const [settingsTab, setSettingsTab] = useState(null); // open Settings on a given tab (e.g. "billing")
   const [inventoryDate, setInventoryDate] = useState(""); // YYYY-MM-DD
   const [page,        setPage]        = useState("dashboard");
@@ -6741,7 +6767,7 @@ export default function App() {
   const canEdit   = (id) => !currentUser ? false : currentUser.role==="admin" ? true : currentUser.permissions[id]==="edit";
   VIEW_ONLY = !!currentUser && page!=="settings" && !canEdit(page);
 
-  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab };
+  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab, openInvoiceId, setOpenInvoiceId };
 
   const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales: hasPremium(plan) ? <Sales/> : <PremiumLock
       title={lang==="en"?"Sales is part of the Premium plan":"Ventas es parte del plan Premium"}
