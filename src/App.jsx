@@ -247,8 +247,12 @@ const CAT_ING = [
   { id:"panaderia",   label:"Panadería & Granos",  label_en:"Bakery & Grains",    color:"#9D5D00" },
   { id:"condimentos", label:"Condimentos & Salsas",label_en:"Condiments & Sauces",color:"#C084FC" },
   { id:"aceites",     label:"Aceites & Líquidos",  label_en:"Oils & Liquids",     color:"#38BDF8" },
+  { id:"empaque",     label:"Empaque & Desechables",label_en:"Packaging & Disposables",color:"#6E6E73" },
   { id:"otros",       label:"Otros",               label_en:"Other",              color:TEXT2     },
 ];
+// Ingredients in this category (containers, cups, napkins...) count as packaging in a dish's cost:
+// they are added per portion like any ingredient, but the dish's waste % does not apply to them.
+const PACK_CAT = "empaque";
 
 const DEFAULT_RECIPE_CATS = [];
 
@@ -519,6 +523,7 @@ function invoiceUpdatePlan(item, ex) {
 }
 
 function calcRecipe(recipe, ings, allRecipes=[]) {
+  let pack = 0; // packaging part of the batch cost (ingredients in the PACK_CAT category)
   const raw = recipe.ingredients.reduce((s, ri) => {
     const recipeQty = parseFloat(ri.qty) || 0;
     const recipeUnit = ri.unit && ri.unit.trim() ? ri.unit : "";
@@ -536,16 +541,20 @@ function calcRecipe(recipe, ings, allRecipes=[]) {
     const ing = ings.find(i => i.id === ri.ing_id);
     if (!ing) return s;
 
-    return s + qtyInIngUse(recipeQty, recipeUnit, ing).qty * getCostPerBaseUnit(ing);
+    const cost = qtyInIngUse(recipeQty, recipeUnit, ing).qty * getCostPerBaseUnit(ing);
+    if (ing.category === PACK_CAT) pack += cost;
+    return s + cost;
   }, 0);
   // Waste % is product lost (trim, spillage): what you buy = what you use ÷ (1 − waste%).
   // Capped at 95% so a typo can't divide by zero.
   const wPct   = Math.min(Math.max(parseFloat(recipe.waste_pct) || 0, 0), 95);
-  const total  = raw / (1 - wPct / 100);
+  const food   = raw - pack;
+  const total  = food / (1 - wPct / 100) + pack;   // packaging is not lost to trim, so no waste % on it
   const waste  = total - raw;
-  const cpp    = total / (parseFloat(recipe.portions) || 1);
+  const portions = parseFloat(recipe.portions) || 1;
+  const cpp    = total / portions;
   const margin = recipe.selling_price > 0 ? ((recipe.selling_price - cpp) / recipe.selling_price) * 100 : 0;
-  return { raw, waste, total, cpp, margin };
+  return { raw, waste, total, cpp, margin, food, pack, packCpp: pack / portions };
 }
 
 
@@ -2419,7 +2428,9 @@ function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", sho
       <div class="cost-cell primary">
         <div class="cost-label">${T.costPer}</div>
         <div class="cost-value">${cpp > 0 ? `${currency}${cpp.toFixed(2)}` : "—"}</div>
-        <div class="cost-sub">${lang==="en"?"per portion":"por porción"}</div>
+        <div class="cost-sub">${c.packCpp > 0
+          ? (lang==="en" ? `food ${currency}${(cpp - c.packCpp).toFixed(2)} + packaging ${currency}${c.packCpp.toFixed(2)}` : `comida ${currency}${(cpp - c.packCpp).toFixed(2)} + empaque ${currency}${c.packCpp.toFixed(2)}`)
+          : (lang==="en"?"per portion":"por porción")}</div>
       </div>
       <div class="cost-cell accent-bg">
         <div class="cost-label">${T.sugPrice} <span class="cost-badge">${recipe.target_margin ? `${recipe.target_margin}% FC` : "30% FC"}</span></div>
@@ -3175,8 +3186,14 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
         })}
         {c.total>0&&<div style={{background:SURF2,borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:6}}>
           <div style={{fontSize:11,fontWeight:700}}><i className="ti ti-calculator" style={{marginRight:6,color:ACCENT}}/>{t("costSummary",lang)}</div>
-          {[[t("ingredientsCost",lang),`${currency}${c.raw.toFixed(3)}`,TEXT],[t("waste",lang)+" ("+r.waste_pct+"%)",`+${currency}${c.waste.toFixed(3)}`,"#9D5D00"],[t("total2",lang),`${currency}${c.total.toFixed(3)}`,ACCENT],[t("byPortion",lang),`${currency}${cpp.toFixed(3)}`,ACCENT]].map(([l,v,col],i)=>(
-            <div key={i} style={{display:"flex",justifyContent:"space-between",fontSize:12,borderTop:i===2?`1px solid ${BDR}`:"none",paddingTop:i===2?6:0,fontWeight:i>=2?700:400}}>
+          {[
+            [c.pack>0?(lang==="en"?"Food":"Comida"):t("ingredientsCost",lang),`${currency}${(c.pack>0?c.food:c.raw).toFixed(3)}`,TEXT],
+            ...(c.pack>0?[[lang==="en"?"Packaging":"Empaque",`${currency}${c.pack.toFixed(3)}`,TEXT]]:[]),
+            [t("waste",lang)+" ("+(parseFloat(r.waste_pct)||0)+"%)",`+${currency}${c.waste.toFixed(3)}`,"#9D5D00"],
+            [t("total2",lang),`${currency}${c.total.toFixed(3)}`,ACCENT,"top"],
+            [t("byPortion",lang),`${currency}${cpp.toFixed(3)}`,ACCENT,"bold"],
+          ].map(([l,v,col,kind],i)=>(
+            <div key={i} style={{display:"flex",justifyContent:"space-between",fontSize:12,borderTop:kind==="top"?`1px solid ${BDR}`:"none",paddingTop:kind==="top"?6:0,fontWeight:kind?700:400}}>
               <span style={{color:TEXT2}}>{l}</span><span style={{color:col}}>{v}</span>
             </div>
           ))}
@@ -3372,7 +3389,7 @@ function Invoices() {
   const updManual = (id,k,v) => setManualItems(p=>p.map(i=>i.id===id?{...i,[k]:v}:i));
   const rmManual = (id) => setManualItems(p=>p.filter(i=>i.id!==id));
 
-  const PROMPT=`Analiza esta factura de restaurante/supermercado. Extrae TODOS los productos alimenticios.\n\nREGLAS IMPORTANTES:\n- "qty": cantidad de empaques/unidades compradas (ej: 2 cases, 4 bags)\n- "unit": unidad de compra del empaque (case, bag, box, lb, oz, ct, etc)\n- "pack_size": peso o volumen DENTRO de cada empaque en la unidad base (ej: si es "2 cases of 40lb" → pack_size: 40). Si no aplica o no se menciona, pon null.\n- "pack_unit": unidad de pack_size (ej: "2 cases of 40lb" → pack_unit: "lb"). Usa una de las unidades normalizadas de abajo; null si pack_size es null.\n- "unit_price": precio por unidad/empaque\n- "total": total de esa línea\n- "category": categoría del ingrediente. USA EXACTAMENTE uno de estos valores: carnes, lacteos, vegetales, panaderia, condimentos, aceites, otros\n  * carnes = carnes, aves, mariscos, proteínas, embutidos\n  * lacteos = queso, leche, crema, mantequilla, yogur, huevos\n  * vegetales = verduras, frutas, hongos, hierbas frescas\n  * panaderia = pan, tortillas, harinas, arroz, pasta, granos\n  * condimentos = salsas, especias, aderezos, vinagres, azúcar, sal\n  * aceites = aceites, mantecas, grasas, líquidos de cocina\n  * otros = cualquier cosa que no encaje en las anteriores\n- Agrupa productos duplicados sumando cantidades (grouped:true)\n- Detecta proveedor y fecha si aparecen\n\nResponde SOLO JSON sin markdown ni texto extra:\n{"supplier":"...","date":"YYYY-MM-DD","items":[{"name":"...","qty":1.0,"unit":"lb","unit_price":0.0,"total":0.0,"grouped":false,"pack_size":null,"pack_unit":null,"category":"otros"}]}\n\nNormaliza unit a uno de estos: lb, oz, kg, g, L, ml, fl oz, gal, cup, tbsp, tsp, ct, box, bag, bunch, can, bottle, block, case`;
+  const PROMPT=`Analiza esta factura de restaurante/supermercado. Extrae TODOS los productos alimenticios, y también el empaque y los desechables que se usan para servir o para llevar (contenedores, vasos, tapas, popotes, servilletas, cubiertos desechables, bolsas para llevar, papel aluminio, papel para envolver). NO incluyas productos de limpieza ni químicos.\n\nREGLAS IMPORTANTES:\n- "qty": cantidad de empaques/unidades compradas (ej: 2 cases, 4 bags)\n- "unit": unidad de compra del empaque (case, bag, box, lb, oz, ct, etc)\n- "pack_size": peso o volumen DENTRO de cada empaque en la unidad base (ej: si es "2 cases of 40lb" → pack_size: 40). Si no aplica o no se menciona, pon null.\n- "pack_unit": unidad de pack_size (ej: "2 cases of 40lb" → pack_unit: "lb"). Usa una de las unidades normalizadas de abajo; null si pack_size es null.\n- "unit_price": precio por unidad/empaque\n- "total": total de esa línea\n- "category": categoría del ingrediente. USA EXACTAMENTE uno de estos valores: carnes, lacteos, vegetales, panaderia, condimentos, aceites, empaque, otros\n  * carnes = carnes, aves, mariscos, proteínas, embutidos\n  * lacteos = queso, leche, crema, mantequilla, yogur, huevos\n  * vegetales = verduras, frutas, hongos, hierbas frescas\n  * panaderia = pan, tortillas, harinas, arroz, pasta, granos\n  * condimentos = salsas, especias, aderezos, vinagres, azúcar, sal\n  * aceites = aceites, mantecas, grasas, líquidos de cocina\n  * empaque = contenedores, vasos, tapas, popotes, servilletas, cubiertos desechables, bolsas, aluminio, papel para envolver\n  * otros = cualquier cosa que no encaje en las anteriores\n- Agrupa productos duplicados sumando cantidades (grouped:true)\n- Detecta proveedor y fecha si aparecen\n\nResponde SOLO JSON sin markdown ni texto extra:\n{"supplier":"...","date":"YYYY-MM-DD","items":[{"name":"...","qty":1.0,"unit":"lb","unit_price":0.0,"total":0.0,"grouped":false,"pack_size":null,"pack_unit":null,"category":"otros"}]}\n\nNormaliza unit a uno de estos: lb, oz, kg, g, L, ml, fl oz, gal, cup, tbsp, tsp, ct, box, bag, bunch, can, bottle, block, case`;
 
   function hFile(f){if(!f)return;setFile(f);setSt("idle");setExt([]);setMsg("");if(f.type.startsWith("image/")){const r=new FileReader();r.onload=e=>setPrev(e.target.result);r.readAsDataURL(f);}else setPrev(null);}
 
