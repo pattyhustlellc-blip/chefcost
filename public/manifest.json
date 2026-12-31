@@ -1,23 +1,19 @@
 {
+  "id": "/",
   "short_name": "ChefCost",
   "name": "ChefCost - Control de Costos",
+  "description": "Food cost, recetas, facturas e inventario para restaurantes y food trucks.",
+  "lang": "es",
   "icons": [
-    {
-      "src": "logo192.png",
-      "type": "image/png",
-      "sizes": "192x192",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "logo512.png",
-      "type": "image/png",
-      "sizes": "512x512",
-      "purpose": "any maskable"
-    }
+    { "src": "logo192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
+    { "src": "logo512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" },
+    { "src": "maskable-192.png", "type": "image/png", "sizes": "192x192", "purpose": "maskable" },
+    { "src": "maskable-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
   ],
-  "start_url": ".",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "theme_color": "#C8312B",
-  "background_color": "#F3F3F3",
-  "orientation": "portrait"
+  "background_color": "#FFFFFF",
+  "orientation": "any"
 }
