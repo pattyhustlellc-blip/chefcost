@@ -1679,7 +1679,9 @@ function PriceHistoryModal({ ingredient, onClose }) {
   const xs = pts.map((_, i) => xPos(i)), ys = pts.map(p => yPos(p.price));
   const line = xs.map((x, i) => `${i ? "L" : "M"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
   const area = `${line} L${xs[xs.length - 1].toFixed(1)},${H - B} L${xs[0].toFixed(1)},${H - B} Z`;
-  const xLabels = pts.length <= 4 ? pts.map((_, i) => i) : [0, Math.floor((pts.length - 1) / 2), pts.length - 1];
+  // Date labels under the chart; a label too close to the next one is dropped so they never overlap.
+  const xLabels = (pts.length <= 4 ? pts.map((_, i) => i) : [0, Math.floor((pts.length - 1) / 2), pts.length - 1])
+    .filter((i, k, arr) => k === arr.length - 1 || xs[arr[k + 1]] - xs[i] >= 80);
 
   function onMove(e) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -1696,7 +1698,24 @@ function PriceHistoryModal({ ingredient, onClose }) {
       {sub && <div style={{ fontSize: 12, color: subColor || TEXT2, display: "flex", alignItems: "center", gap: 4 }}>{sub}</div>}
     </div>
   );
-  const rows = pts.map((p, i) => ({ ...p, diff: i > 0 && pts[i - 1].price > 0 ? ((p.price - pts[i - 1].price) / pts[i - 1].price) * 100 : null })).reverse();
+  // Table rows: one per price, with the dates it was in effect. A point's date is the day that price
+  // was replaced, so a price STARTED on the previous point's date. Two points in a row with the same
+  // price (e.g. the price saved when the ingredient was created) become one row.
+  const rows = (() => {
+    const out = [];
+    pts.forEach((p, i) => {
+      if (!p.current && i + 1 < pts.length && Math.abs(pts[i + 1].price - p.price) < 1e-9) return;
+      const start = i > 0 ? pts[i - 1].date : null;
+      const prev = out[out.length - 1];
+      out.push({ ...p, start, end: p.current ? null : p.date,
+        diff: prev && prev.price > 0 ? ((p.price - prev.price) / prev.price) * 100 : null });
+    });
+    return out.reverse();
+  })();
+  const periodLabel = (r) => r.current
+    ? (r.start ? (en ? `Since ${fmtDate(r.start)} (current)` : `Desde ${fmtDate(r.start)} (actual)`) : (en ? "Current" : "Actual"))
+    : r.start ? `${fmtDate(r.start)} – ${fmtDate(r.end)}`
+    : r.end ? (en ? `Until ${fmtDate(r.end)}` : `Hasta ${fmtDate(r.end)}`) : (en ? "Earlier" : "Antes");
 
   return (
     <div style={g.modal} onClick={onClose}>
@@ -1749,7 +1768,7 @@ function PriceHistoryModal({ ingredient, onClose }) {
         <div style={{ border: `1px solid ${BDR}`, borderRadius: 10, overflow: "hidden", marginTop: 12 }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead><tr>
-              <th style={{ ...g.th, background: "#F7F7FA" }}>{en ? "Date" : "Fecha"}</th>
+              <th style={{ ...g.th, background: "#F7F7FA" }}>{en ? "In effect" : "Vigente"}</th>
               <th style={{ ...g.th, background: "#F7F7FA", textAlign: "right" }}>{en ? "Price" : "Precio"}</th>
               <th style={{ ...g.th, background: "#F7F7FA", textAlign: "right" }}>{en ? "Change" : "Cambio"}</th>
             </tr></thead>
@@ -1757,7 +1776,7 @@ function PriceHistoryModal({ ingredient, onClose }) {
               {rows.map((r, i) => (
                 <tr key={i}>
                   <td style={{ ...g.td, borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>
-                    <div>{r.current ? (en ? "Today (current)" : "Hoy (actual)") : fmtDate(r.date)}</div>
+                    <div>{periodLabel(r)}</div>
                     {r.via && (() => {
                       if (r.via.src === "edit") return <div style={{ fontSize: 12, color: TEXT2, marginTop: 2 }}><i className="ti ti-pencil" aria-hidden="true" style={{ marginRight: 4 }}/>{en ? "Edited by hand" : "Editado a mano"}{r.via.by ? (en ? ` by ${r.via.by}` : ` por ${r.via.by}`) : ""}</div>;
                       const inv = (invoices || []).find(x => x.id === r.via.inv);
@@ -1788,7 +1807,7 @@ function PriceHistoryModal({ ingredient, onClose }) {
 }
 
 function Ingredients() {
-  const { ingredients, setIngredients, lang, currency, unitSystem, currentUser } = useApp();
+  const { ingredients, setIngredients, lang, currency, unitSystem, currentUser, viewOnly } = useApp();
   const isMobile = useIsMobile();
   const [search, setSrc] = useState("");
   const [fCat,   setFC]  = useState("all");
@@ -1946,8 +1965,8 @@ function Ingredients() {
           <option value="all">{t("allSuppliers",lang)}</option>
           {suppliers.map(s=><option key={s}>{s}</option>)}
         </select>
-        <button style={g.btnP} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("add",lang)}</button>
-        <button style={g.btnS} onClick={detectDuplicates}><i className="ti ti-copy" style={{color:FC_WARN}}/>{lang==="en"?"Detect duplicates":"Detectar duplicados"}</button>
+        {!viewOnly&&<button style={g.btnP} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("add",lang)}</button>}
+        {!viewOnly&&<button style={g.btnS} onClick={detectDuplicates}><i className="ti ti-copy" style={{color:FC_WARN}}/>{lang==="en"?"Detect duplicates":"Detectar duplicados"}</button>}
         <button style={g.btnS} onClick={()=>exportIngredients(ingredients,lang)}><i className="ti ti-file-spreadsheet" style={{color:FC_OK}}/>{lang==="en"?"Excel":"Excel"}</button>
       </div>
 
@@ -2020,8 +2039,8 @@ function Ingredients() {
                       {!d.same && <span style={g.pp(d.up,d.same)}>{d.up?"+":"-"}{d.pct}%</span>}
                     </div>
                     )}
-                    <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
-                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                    {!viewOnly&&<><button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button></>}
                   </div>
                 );
               })}
@@ -2052,8 +2071,8 @@ function Ingredients() {
                       <td style={{...g.td,paddingTop:4,paddingBottom:4}}><PriceSparkline ingredient={ing} lang={lang} onOpen={()=>setHistIng(ing)}/></td>
                       <td style={g.td}>
                         <div style={{display:"flex",gap:5}}>
-                          <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
-                          <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                          {!viewOnly&&<><button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                          <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button></>}
                         </div>
                       </td>
                     </tr>
@@ -2722,7 +2741,7 @@ function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", sho
 }
 
 function Recipes() {
-  const { ingredients, recipes, setRecipes, lang, currency, currentUser } = useApp();
+  const { ingredients, recipes, setRecipes, lang, currency, currentUser, viewOnly } = useApp();
   const isMobile = useIsMobile();
   const [cats,    setCats] = useState(DEFAULT_RECIPE_CATS);
   const [edit,    setEd]   = useState(null);
@@ -2856,14 +2875,14 @@ function Recipes() {
           <option value="cost">{t("sortCostHigh",lang)}</option>
         </select>
         <button style={g.btnS} onClick={()=>exportRecipes(recipes,ingredients,lang)}><i className="ti ti-file-spreadsheet" style={{color:FC_OK}}/>{lang==="en"?"Excel":"Excel"}</button>
-        <button style={{...g.btnP,marginLeft:"auto"}} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("newRecipe",lang)}</button>
+        {!viewOnly&&<button style={{...g.btnP,marginLeft:"auto"}} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("newRecipe",lang)}</button>}
       </div>
 
       {grouped.length===0&&<div style={{...g.card,padding:40,textAlign:"center"}}>
         <i className={`ti ${recType==="prep"?"ti-tool":"ti-book"}`} style={{fontSize:44,color:TEXT2,display:"block",marginBottom:12}}/>
         <div style={{fontSize:14,fontWeight:600,marginBottom:6}}>{recType==="prep"?(lang==="en"?"No prep recipes yet":"Sin prep recipes todavía"):(lang==="en"?"No dishes yet":"Sin platillos todavía")}</div>
         <div style={{fontSize:11,color:TEXT2,marginBottom:16}}>{recType==="prep"?(lang==="en"?"Create sauces, bases, marinades and other preparations":"Crea salsas, bases, marinadas y otras preparaciones"):(lang==="en"?"Create your menu dishes here":"Crea los platos de tu menú aquí")}</div>
-        <button style={g.btnP} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("newRecipe",lang)}</button>
+        {!viewOnly&&<button style={g.btnP} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("newRecipe",lang)}</button>}
       </div>}
 
       {grouped.map(cat=>(
@@ -2886,8 +2905,8 @@ function Recipes() {
                     </div>
                     {hasSell && <span style={{...g.badge(mType(c.margin)),flexShrink:0}}>{c.margin.toFixed(0)}%</span>}
                     <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>askAndPrintRecipe(r,ingredients,lang,recipes,currency)} title={lang==="en"?"Download PDF":"Descargar PDF"} aria-label={`${lang==="en"?"Download PDF":"Descargar PDF"}: ${r.name}`}><i className="ti ti-file-download" style={{fontSize:17}}/></button>
-                    <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(r)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${r.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
-                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeRecipe(r.id)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${r.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                    {!viewOnly&&<><button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(r)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${r.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeRecipe(r.id)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${r.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button></>}
                   </div>
                 );
               })}
@@ -2963,8 +2982,8 @@ function Recipes() {
                       <td style={g.td}>
                         <div style={{display:"flex",gap:5}}>
                           <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>askAndPrintRecipe(r,ingredients,lang,recipes,currency)} title={lang==="en"?"Download PDF":"Descargar PDF"} aria-label={`${lang==="en"?"Download PDF":"Descargar PDF"}: ${r.name}`}><i className="ti ti-file-download" style={{fontSize:17}}/></button>
-                          <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(r)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${r.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
-                          <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeRecipe(r.id)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${r.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                          {!viewOnly&&<><button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(r)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${r.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                          <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeRecipe(r.id)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${r.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button></>}
                         </div>
                       </td>
                     </tr>
@@ -3298,7 +3317,7 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
 
 // ─── INVOICES ────────────────────────────────────────────────────────────────
 function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice, g, t, ACCENT, BDR, SURF2}) {
-  const { currency } = useApp();
+  const { currency, viewOnly } = useApp();
   const [open, setOpen] = useState(() => !!selectedInv && group.invoices.some(i => i.id === selectedInv.id));
   useEffect(() => { if (selectedInv && group.invoices.some(i => i.id === selectedInv.id)) setOpen(true); }, [selectedInv?.id]);
   return (
@@ -3331,9 +3350,9 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
                         <i className="ti ti-eye" style={{fontSize:12}}/>{selectedInv?.id===inv.id?(lang==="en"?"Hide":"Ocultar"):(lang==="en"?"View":"Ver")}
                       </button>
                     )}
-                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeInvoice(inv)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${inv.supplier} ${inv.date}`}>
+                    {!viewOnly&&<button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeInvoice(inv)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${inv.supplier} ${inv.date}`}>
                       <i className="ti ti-trash" style={{fontSize:17}}/>
-                    </button>
+                    </button>}
                   </div>
                 </td>
               </tr>
@@ -3372,7 +3391,7 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
 }
 
 function Invoices() {
-  const { invoices, setInvoices, ingredients, setIngredients, lang, currency, unitSystem, currentUser, plan, setPage, setSettingsTab } = useApp();
+  const { invoices, setInvoices, ingredients, setIngredients, lang, currency, unitSystem, currentUser, plan, setPage, setSettingsTab, viewOnly } = useApp();
   const [activeTab, setActiveTab] = useState("upload");
   // Básico plan: AI scans used this calendar month (null = not counted / no limit).
   const limited = plan === "starter";
@@ -3527,15 +3546,15 @@ function Invoices() {
 
   return (
     <div style={{padding:20,display:"flex",flexDirection:"column",gap:16}}>
-      <div style={{display:"flex",gap:4,background:SURF2,borderRadius:10,padding:4,width:"fit-content"}}>
+      {!viewOnly&&<div style={{display:"flex",gap:4,background:SURF2,borderRadius:10,padding:4,width:"fit-content"}}>
         {[["upload",lang==="en"?"Scan invoice":"Escanear factura"],["manual",lang==="en"?"Manual entry":"Entrada manual"]].map(([id,label])=>(
           <button key={id} style={{background:activeTab===id?SURF:"transparent",color:activeTab===id?TEXT:TEXT2,border:"none",borderRadius:8,padding:"8px 16px",fontSize:12,fontWeight:activeTab===id?600:400,cursor:"pointer"}} onClick={()=>{setActiveTab(id);setSt("idle");setFile(null);setPrev(null);setExt([]);setMsg("");}}>
             {label}
           </button>
         ))}
-      </div>
+      </div>}
 
-      {activeTab==="upload"&&<>
+      {!viewOnly&&activeTab==="upload"&&<>
         {st!=="review"&&st!=="saved"&&<>
           <div style={{border:`2px dashed ${drag?ACCENT:BDR}`,borderRadius:12,padding:"36px 20px",textAlign:"center",cursor:"pointer",background:drag?"rgba(200,49,43,0.03)":SURF,display:"flex",flexDirection:"column",alignItems:"center",gap:10}}
             onDragOver={e=>{e.preventDefault();setDrag(true);}} onDragLeave={()=>setDrag(false)} onDrop={e=>{e.preventDefault();setDrag(false);hFile(e.dataTransfer.files[0]);}} onClick={()=>ref.current.click()}>
@@ -3623,7 +3642,7 @@ function Invoices() {
         </div>}
       </>}
 
-      {activeTab==="manual"&&<div style={{display:"flex",flexDirection:"column",gap:12}}>
+      {!viewOnly&&activeTab==="manual"&&<div style={{display:"flex",flexDirection:"column",gap:12}}>
         <div style={{...g.card,padding:16,display:"flex",flexDirection:"column",gap:12}}>
           <div style={{fontSize:13,fontWeight:700}}>{lang==="en"?"Invoice details":"Datos de la factura"}</div>
           <div style={{display:"flex",gap:10}}>
@@ -3745,7 +3764,7 @@ function InventoryDateCard() {
 }
 
 function Inventory() {
-  const { ingredients, setIngredients, lang, currency, currentUser } = useApp();
+  const { ingredients, setIngredients, lang, currency, currentUser, viewOnly } = useApp();
   const isMobile = useIsMobile();
   const [mode,setMode]=useState("view");
   const [counts,setCounts]=useState({});
@@ -3823,7 +3842,7 @@ function Inventory() {
     <div style={{padding:20,display:"flex",flexDirection:"column",gap:16}}>
       {mode!=="counting"&&<InventoryDateCard/>}
       <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
-        {mode==="view"&&<><span style={{flex:1,fontSize:13,color:TEXT2}}>{saved?t("lastCountSaved",lang):t("noInventoryYet",lang)}</span><button style={g.btnP} onClick={start}><i className="ti ti-clipboard-list"/>{t("startCount",lang)}</button></>}
+        {mode==="view"&&<><span style={{flex:1,fontSize:13,color:TEXT2}}>{saved?t("lastCountSaved",lang):t("noInventoryYet",lang)}</span>{!viewOnly&&<button style={g.btnP} onClick={start}><i className="ti ti-clipboard-list"/>{t("startCount",lang)}</button>}</>}
         {mode==="counting"&&<><span style={{flex:1,fontSize:13,color:ACCENT,fontWeight:600}}><i className="ti ti-clipboard-list" style={{marginRight:6}}/>{t("countInProgress",lang)}</span><button style={g.btnP} onClick={save}><i className="ti ti-device-floppy"/>{t("save",lang)}</button><button style={g.btnS} onClick={()=>{setCounts({});setMode("view");}}>{t("cancel",lang)}</button></>}
         {mode==="saved"&&<><span style={{flex:1,fontSize:13,color:FC_OK,fontWeight:600}}><i className="ti ti-circle-check" aria-hidden="true" style={{marginRight:4}}/>{lang==="en"?"Saved":"Guardado"} — {t("totalValue",lang)}: <strong>{fmt(totalVal,currency)}</strong></span><button style={g.btnS} onClick={exportInventory}><i className="ti ti-file-spreadsheet"/>{lang==="en"?"Export Excel":"Exportar Excel"}</button><button style={g.btnP} onClick={start}><i className="ti ti-refresh"/>{t("newCount",lang)}</button></>}
       </div>
@@ -3940,7 +3959,7 @@ function Inventory() {
       {mode==="view"&&!saved&&<div style={{...g.card,padding:40,textAlign:"center"}}>
         <i className="ti ti-clipboard-list" style={{fontSize:44,color:TEXT2,display:"block",marginBottom:12}}/>
         <div style={{fontSize:14,fontWeight:600,marginBottom:8}}>{t("noInventoryYet",lang)}</div>
-        <button style={g.btnP} onClick={start}><i className="ti ti-clipboard-list"/>{t("startFirstCount",lang)}</button>
+        {!viewOnly&&<button style={g.btnP} onClick={start}><i className="ti ti-clipboard-list"/>{t("startFirstCount",lang)}</button>}
       </div>}
     </div>
   );
@@ -4061,7 +4080,7 @@ function translateReason(reason, toLang) {
 }
 
 function WasteLog() {
-  const { ingredients, recipes, lang, currency, currentUser } = useApp();
+  const { ingredients, recipes, lang, currency, currentUser, viewOnly } = useApp();
   const isMobile = useIsMobile();
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -4237,9 +4256,9 @@ function WasteLog() {
               <i className="ti ti-download" style={{fontSize:13}}/>{lang==="en"?"Export CSV":"Exportar CSV"}
             </button>
           )}
-          <button style={g.btnP} onClick={()=>setShowForm(v=>!v)}>
+          {!viewOnly&&<button style={g.btnP} onClick={()=>setShowForm(v=>!v)}>
             <i className={`ti ${showForm?"ti-x":"ti-plus"}`}/>{showForm?(lang==="en"?"Cancel":"Cancelar"):(lang==="en"?"Log waste":"Registrar desperdicio")}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -4342,7 +4361,7 @@ function WasteLog() {
                         <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Yes, delete":"Sí, eliminar"} aria-label={lang==="en"?"Yes, delete":"Sí, eliminar"}><i className="ti ti-check" style={{fontSize:17}}/></button>
                         <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setConfirmDelete(null)} title={lang==="en"?"Cancel":"Cancelar"} aria-label={lang==="en"?"Cancel":"Cancelar"}><i className="ti ti-x" style={{fontSize:17}}/></button>
                       </>
-                    : <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Delete":"Eliminar"} aria-label={`${lang==="en"?"Delete":"Eliminar"}: ${log.item_name||""}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>}
+                    : viewOnly ? null : <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Delete":"Eliminar"} aria-label={`${lang==="en"?"Delete":"Eliminar"}: ${log.item_name||""}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>}
                 </div>
               ))}
             </div>
@@ -4381,7 +4400,7 @@ function WasteLog() {
                             <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Yes, delete":"Sí, eliminar"} aria-label={lang==="en"?"Yes, delete":"Sí, eliminar"}><i className="ti ti-check" style={{fontSize:17}}/></button>
                             <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setConfirmDelete(null)} title={lang==="en"?"Cancel":"Cancelar"} aria-label={lang==="en"?"Cancel":"Cancelar"}><i className="ti ti-x" style={{fontSize:17}}/></button>
                           </div>
-                        : <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Delete":"Eliminar"} aria-label={`${lang==="en"?"Delete":"Eliminar"}: ${log.item_name||""}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                        : viewOnly ? null : <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Delete":"Eliminar"} aria-label={`${lang==="en"?"Delete":"Eliminar"}: ${log.item_name||""}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
                       }
                     </td>
                   </tr>
@@ -6767,7 +6786,7 @@ export default function App() {
   const canEdit   = (id) => !currentUser ? false : currentUser.role==="admin" ? true : currentUser.permissions[id]==="edit";
   VIEW_ONLY = !!currentUser && page!=="settings" && !canEdit(page);
 
-  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab, openInvoiceId, setOpenInvoiceId };
+  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab, openInvoiceId, setOpenInvoiceId, viewOnly: VIEW_ONLY };
 
   const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales: hasPremium(plan) ? <Sales/> : <PremiumLock
       title={lang==="en"?"Sales is part of the Premium plan":"Ventas es parte del plan Premium"}
