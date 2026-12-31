@@ -2204,6 +2204,29 @@ function exportRecipes(recipes, ingredients, lang) {
   exportExcel(rows, lang==="en"?"Recipes":"Recetas", `ChefCost_Recipes_${new Date().toISOString().slice(0,10)}.xlsx`);
 }
 
+// A copy of the recipe made f times bigger (or smaller). Only for printing: nothing is saved.
+// Ingredient amounts, portions and total yield scale; cost per portion stays the same.
+function roundScaled(n) {
+  if (!isFinite(n)) return n;
+  return n >= 100 ? Math.round(n) : n >= 10 ? Math.round(n * 10) / 10 : Math.round(n * 100) / 100;
+}
+function scaleRecipe(recipe, f) {
+  if (!f || f === 1) return recipe;
+  const num = v => { const n = parseFloat(v); return isNaN(n) ? null : n; };
+  return {
+    ...recipe,
+    __scale: f,
+    __basePortions: recipe.portions,
+    __baseYield: recipe.total_yield,
+    portions: num(recipe.portions) !== null ? roundScaled(num(recipe.portions) * f) : recipe.portions,
+    total_yield: num(recipe.total_yield) !== null ? roundScaled(num(recipe.total_yield) * f) : recipe.total_yield,
+    ingredients: (recipe.ingredients || []).map(ri => {
+      const q = num(ri.qty);
+      return q === null ? ri : { ...ri, qty: roundScaled(q * f) };
+    }),
+  };
+}
+
 function askAndPrintRecipe(recipe, ingredients, lang, allRecipes=[], currency="$") {
   // Remove any existing modal
   const existing = document.getElementById("__recipe_print_modal");
@@ -2214,22 +2237,36 @@ function askAndPrintRecipe(recipe, ingredients, lang, allRecipes=[], currency="$
   overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:99998;display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(4px);";
 
   const isEs = lang !== "en";
+  // Scale by portions, or by total yield for a sub-recipe that has one.
+  const byYield = (recipe.recipe_type === "prep") && parseFloat(recipe.total_yield) > 0;
+  const baseAmount = byYield ? parseFloat(recipe.total_yield) : (parseFloat(recipe.portions) || 1);
+  const yieldUnit = recipe.yield_unit ? translateUnit(recipe.yield_unit, lang) : "";
+  const scaleUnitLabel = byYield ? (isEs ? `Rendimiento (${yieldUnit})` : `Yield (${yieldUnit})`) : (isEs ? "Porciones" : "Portions");
+  const baseTotal = calcRecipe(recipe, ingredients, allRecipes).total;
+  let factor = 1;
   const box = document.createElement("div");
   box.style.cssText = "background:#fff;border-radius:18px;padding:28px 28px 24px;max-width:360px;width:100%;font-family:'Inter',system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,0.25);";
   box.innerHTML = `
     <div style="font-size:15px;font-weight:800;color:#1c1c1e;margin-bottom:6px;">${isEs?"Descargar ficha":"Download recipe card"}</div>
-    <div style="font-size:12.5px;color:#8e8e93;margin-bottom:22px;line-height:1.5;">${isEs?"¿Quieres incluir el resumen de costos en la ficha?":"Do you want to include the cost summary?"}
+    <div style="font-size:12.5px;color:#8e8e93;margin-bottom:16px;line-height:1.5;">${isEs?"Elige cuánto vas a preparar y si quieres incluir los costos.":"Choose how much you will make and whether to include costs."}
     </div>
+    <div style="font-size:12px;font-weight:700;color:#1c1c1e;margin-bottom:8px;">${isEs?"Cantidad a preparar":"Batch size"}</div>
+    <div id="__rpm_chips" role="group" aria-label="${isEs?"Multiplicar receta":"Multiply recipe"}" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+      ${[0.5,1,2,3,4].map(f=>`<button type="button" data-f="${f}" aria-pressed="${f===1}" style="min-width:44px;min-height:36px;border-radius:999px;border:1px solid #d1d1d6;background:${f===1?"#1c1c1e":"#fff"};color:${f===1?"#fff":"#1c1c1e"};font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">${f===0.5?"½":f}×</button>`).join("")}
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#3a3a3c;margin-bottom:6px;">
+      <span>${scaleUnitLabel}</span>
+      <input id="__rpm_target" type="number" min="0" step="any" inputmode="decimal" value="${baseAmount}" style="width:90px;padding:7px 9px;border:1px solid #d1d1d6;border-radius:8px;font-size:13px;font-family:inherit;"/>
+    </label>
+    <div id="__rpm_summary" aria-live="polite" style="font-size:12px;color:#8e8e93;margin-bottom:18px;line-height:1.4;"></div>
     <div style="display:flex;flex-direction:column;gap:9px;">
       <button id="__rpm_with" style="background:#1c1c1e;color:#fff;border:none;border-radius:10px;padding:13px 16px;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:9px;font-family:inherit;">
-        <span style="font-size:16px;">📊</span>
         <div style="text-align:left;">
           <div>${isEs?"Con costos":"With costs"}</div>
           <div style="font-size:10.5px;font-weight:400;opacity:0.5;">${isEs?"Incluye precios, food cost y margen":"Includes pricing, food cost & margin"}</div>
         </div>
       </button>
       <button id="__rpm_without" style="background:#f5f5f7;color:#1c1c1e;border:none;border-radius:10px;padding:13px 16px;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:9px;font-family:inherit;">
-        <span style="font-size:16px;">📋</span>
         <div style="text-align:left;">
           <div>${isEs?"Sin costos":"Without costs"}</div>
           <div style="font-size:10.5px;font-weight:400;color:#8e8e93;">${isEs?"Solo ingredientes y preparación":"Ingredients & preparation only"}</div>
@@ -2244,8 +2281,23 @@ function askAndPrintRecipe(recipe, ingredients, lang, allRecipes=[], currency="$
 
   overlay.addEventListener("click", e => { if (e.target === overlay) overlay.remove(); });
   document.getElementById("__rpm_cancel").onclick = () => overlay.remove();
-  document.getElementById("__rpm_with").onclick = () => { overlay.remove(); printRecipe(recipe, ingredients, lang, allRecipes, currency, true); };
-  document.getElementById("__rpm_without").onclick = () => { overlay.remove(); printRecipe(recipe, ingredients, lang, allRecipes, currency, false); };
+  const target = document.getElementById("__rpm_target");
+  const summary = document.getElementById("__rpm_summary");
+  const chips = [...document.querySelectorAll("#__rpm_chips button")];
+  const paint = () => {
+    chips.forEach(b => { const on = Math.abs(parseFloat(b.dataset.f) - factor) < 1e-9;
+      b.setAttribute("aria-pressed", on); b.style.background = on ? "#1c1c1e" : "#fff"; b.style.color = on ? "#fff" : "#1c1c1e"; });
+    const amount = roundScaled(baseAmount * factor);
+    const what = byYield ? `${amount} ${yieldUnit}` : `${amount} ${isEs ? (amount === 1 ? "porción" : "porciones") : (amount === 1 ? "portion" : "portions")}`;
+    summary.textContent = factor === 1
+      ? (isEs ? `Receta original: ${what} · costo total ${currency}${baseTotal.toFixed(2)}` : `Original recipe: ${what} · total cost ${currency}${baseTotal.toFixed(2)}`)
+      : (isEs ? `Receta × ${roundScaled(factor)}: ${what} · costo total ${currency}${(baseTotal * factor).toFixed(2)}` : `Recipe × ${roundScaled(factor)}: ${what} · total cost ${currency}${(baseTotal * factor).toFixed(2)}`);
+  };
+  chips.forEach(b => b.onclick = () => { factor = parseFloat(b.dataset.f); target.value = roundScaled(baseAmount * factor); paint(); });
+  target.oninput = () => { const n = parseFloat(target.value); if (n > 0) { factor = n / baseAmount; paint(); } };
+  paint();
+  document.getElementById("__rpm_with").onclick = () => { overlay.remove(); printRecipe(scaleRecipe(recipe, factor), ingredients, lang, allRecipes, currency, true); };
+  document.getElementById("__rpm_without").onclick = () => { overlay.remove(); printRecipe(scaleRecipe(recipe, factor), ingredients, lang, allRecipes, currency, false); };
 }
 
 function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", showCosts=true) {
@@ -2338,6 +2390,7 @@ function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", sho
       <div class="cc-header-meta">
         <span class="cc-header-tag">${lang==="en"?"Recipe Card":"Ficha Técnica"}</span>
         <span class="cc-header-tag">${recipe.portions} ${T.portions}</span>
+        ${recipe.__scale ? `<span class="cc-header-tag">${lang==="en"?"Recipe":"Receta"} × ${roundScaled(recipe.__scale)}</span>` : ""}
       </div>
     </div>
 
@@ -2388,11 +2441,15 @@ function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", sho
         <div class="cost-value ${gmClass}">${grossMargin !== null ? `${grossMargin.toFixed(1)}%` : "—"}</div>
         <div class="cost-sub">${lang==="en"?"gross margin":"margen bruto"}</div>
       </div>
-      <div class="cost-cell">
+      ${recipe.__scale ? `<div class="cost-cell">
+        <div class="cost-label">${lang==="en"?"Batch cost":"Costo de la tanda"}</div>
+        <div class="cost-value">${c.total > 0 ? `${currency}${c.total.toFixed(2)}` : "—"}</div>
+        <div class="cost-sub">${lang==="en"?`recipe × ${roundScaled(recipe.__scale)}`:`receta × ${roundScaled(recipe.__scale)}`}</div>
+      </div>` : `<div class="cost-cell">
         <div class="cost-label">${T.targetMargin}</div>
         <div class="cost-value">${recipe.target_margin ? `${recipe.target_margin}%` : "70%"}</div>
         <div class="cost-sub">${lang==="en"?"target":"objetivo"}</div>
-      </div>
+      </div>`}
     </div>` : ""}
 
     <div class="cc-footer">
