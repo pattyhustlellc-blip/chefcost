@@ -247,8 +247,12 @@ const CAT_ING = [
   { id:"panaderia",   label:"Panadería & Granos",  label_en:"Bakery & Grains",    color:"#9D5D00" },
   { id:"condimentos", label:"Condimentos & Salsas",label_en:"Condiments & Sauces",color:"#C084FC" },
   { id:"aceites",     label:"Aceites & Líquidos",  label_en:"Oils & Liquids",     color:"#38BDF8" },
+  { id:"empaque",     label:"Empaque & Desechables",label_en:"Packaging & Disposables",color:"#6E6E73" },
   { id:"otros",       label:"Otros",               label_en:"Other",              color:TEXT2     },
 ];
+// Ingredients in this category (containers, cups, napkins...) count as packaging in a dish's cost:
+// they are added per portion like any ingredient, but the dish's waste % does not apply to them.
+const PACK_CAT = "empaque";
 
 const DEFAULT_RECIPE_CATS = [];
 
@@ -519,6 +523,7 @@ function invoiceUpdatePlan(item, ex) {
 }
 
 function calcRecipe(recipe, ings, allRecipes=[]) {
+  let pack = 0; // packaging part of the batch cost (ingredients in the PACK_CAT category)
   const raw = recipe.ingredients.reduce((s, ri) => {
     const recipeQty = parseFloat(ri.qty) || 0;
     const recipeUnit = ri.unit && ri.unit.trim() ? ri.unit : "";
@@ -536,16 +541,20 @@ function calcRecipe(recipe, ings, allRecipes=[]) {
     const ing = ings.find(i => i.id === ri.ing_id);
     if (!ing) return s;
 
-    return s + qtyInIngUse(recipeQty, recipeUnit, ing).qty * getCostPerBaseUnit(ing);
+    const cost = qtyInIngUse(recipeQty, recipeUnit, ing).qty * getCostPerBaseUnit(ing);
+    if (ing.category === PACK_CAT) pack += cost;
+    return s + cost;
   }, 0);
   // Waste % is product lost (trim, spillage): what you buy = what you use ÷ (1 − waste%).
   // Capped at 95% so a typo can't divide by zero.
   const wPct   = Math.min(Math.max(parseFloat(recipe.waste_pct) || 0, 0), 95);
-  const total  = raw / (1 - wPct / 100);
+  const food   = raw - pack;
+  const total  = food / (1 - wPct / 100) + pack;   // packaging is not lost to trim, so no waste % on it
   const waste  = total - raw;
-  const cpp    = total / (parseFloat(recipe.portions) || 1);
+  const portions = parseFloat(recipe.portions) || 1;
+  const cpp    = total / portions;
   const margin = recipe.selling_price > 0 ? ((recipe.selling_price - cpp) / recipe.selling_price) * 100 : 0;
-  return { raw, waste, total, cpp, margin };
+  return { raw, waste, total, cpp, margin, food, pack, packCpp: pack / portions };
 }
 
 
@@ -1595,10 +1604,13 @@ function priceHistoryPoints(ingredient) {
   let history = [];
   try { history = JSON.parse(ingredient.price_history || "[]"); } catch (e) { history = []; }
   if (!Array.isArray(history)) history = [];
-  const pts = history.map(h => ({ date: h.date || null, price: parseFloat(h.price) || 0 })).filter(p => p.price > 0);
+  // An entry is a price change on h.date, from h.price to the next price. If it says where the change
+  // came from (h.src: "inv" = an invoice, "edit" = edited by hand), that belongs to the NEXT point.
+  const via = (h) => h && h.src ? { src: h.src, inv: h.inv ?? null, sup: h.sup || "", invDate: h.invDate || null, by: h.by || "" } : null;
+  const pts = history.map((h, i) => ({ date: h.date || null, price: parseFloat(h.price) || 0, via: i > 0 ? via(history[i - 1]) : null })).filter(p => p.price > 0);
   const prevP = parseFloat(ingredient.prev_price) || 0, curP = parseFloat(ingredient.price) || 0;
   if (pts.length === 0 && prevP > 0 && prevP !== curP) pts.push({ date: null, price: prevP });
-  if (curP > 0) pts.push({ date: new Date().toISOString().slice(0, 10), price: curP, current: true });
+  if (curP > 0) pts.push({ date: new Date().toISOString().slice(0, 10), price: curP, current: true, via: via(history[history.length - 1]) });
   return pts;
 }
 const trendColor = (first, last) => last > first ? FC_ERR : last < first ? FC_OK : "#8E8E93"; // up is bad for cost
@@ -1630,7 +1642,7 @@ function PriceSparkline({ ingredient, onOpen, lang }) {
 }
 
 function PriceHistoryModal({ ingredient, onClose }) {
-  const { lang, currency } = useApp();
+  const { lang, currency, invoices, setPage, setOpenInvoiceId } = useApp();
   const en = lang === "en";
   const [hover, setHover] = useState(null);
   const [W, setW] = useState(560);            // drawn at the real width so text stays 12px on phones
@@ -1667,7 +1679,9 @@ function PriceHistoryModal({ ingredient, onClose }) {
   const xs = pts.map((_, i) => xPos(i)), ys = pts.map(p => yPos(p.price));
   const line = xs.map((x, i) => `${i ? "L" : "M"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
   const area = `${line} L${xs[xs.length - 1].toFixed(1)},${H - B} L${xs[0].toFixed(1)},${H - B} Z`;
-  const xLabels = pts.length <= 4 ? pts.map((_, i) => i) : [0, Math.floor((pts.length - 1) / 2), pts.length - 1];
+  // Date labels under the chart; a label too close to the next one is dropped so they never overlap.
+  const xLabels = (pts.length <= 4 ? pts.map((_, i) => i) : [0, Math.floor((pts.length - 1) / 2), pts.length - 1])
+    .filter((i, k, arr) => k === arr.length - 1 || xs[arr[k + 1]] - xs[i] >= 80);
 
   function onMove(e) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -1684,7 +1698,24 @@ function PriceHistoryModal({ ingredient, onClose }) {
       {sub && <div style={{ fontSize: 12, color: subColor || TEXT2, display: "flex", alignItems: "center", gap: 4 }}>{sub}</div>}
     </div>
   );
-  const rows = pts.map((p, i) => ({ ...p, diff: i > 0 && pts[i - 1].price > 0 ? ((p.price - pts[i - 1].price) / pts[i - 1].price) * 100 : null })).reverse();
+  // Table rows: one per price, with the dates it was in effect. A point's date is the day that price
+  // was replaced, so a price STARTED on the previous point's date. Two points in a row with the same
+  // price (e.g. the price saved when the ingredient was created) become one row.
+  const rows = (() => {
+    const out = [];
+    pts.forEach((p, i) => {
+      if (!p.current && i + 1 < pts.length && Math.abs(pts[i + 1].price - p.price) < 1e-9) return;
+      const start = i > 0 ? pts[i - 1].date : null;
+      const prev = out[out.length - 1];
+      out.push({ ...p, start, end: p.current ? null : p.date,
+        diff: prev && prev.price > 0 ? ((p.price - prev.price) / prev.price) * 100 : null });
+    });
+    return out.reverse();
+  })();
+  const periodLabel = (r) => r.current
+    ? (r.start ? (en ? `Since ${fmtDate(r.start)} (current)` : `Desde ${fmtDate(r.start)} (actual)`) : (en ? "Current" : "Actual"))
+    : r.start ? `${fmtDate(r.start)} – ${fmtDate(r.end)}`
+    : r.end ? (en ? `Until ${fmtDate(r.end)}` : `Hasta ${fmtDate(r.end)}`) : (en ? "Earlier" : "Antes");
 
   return (
     <div style={g.modal} onClick={onClose}>
@@ -1737,14 +1768,26 @@ function PriceHistoryModal({ ingredient, onClose }) {
         <div style={{ border: `1px solid ${BDR}`, borderRadius: 10, overflow: "hidden", marginTop: 12 }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead><tr>
-              <th style={{ ...g.th, background: "#F7F7FA" }}>{en ? "Date" : "Fecha"}</th>
+              <th style={{ ...g.th, background: "#F7F7FA" }}>{en ? "In effect" : "Vigente"}</th>
               <th style={{ ...g.th, background: "#F7F7FA", textAlign: "right" }}>{en ? "Price" : "Precio"}</th>
               <th style={{ ...g.th, background: "#F7F7FA", textAlign: "right" }}>{en ? "Change" : "Cambio"}</th>
             </tr></thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={i}>
-                  <td style={{ ...g.td, borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>{r.current ? (en ? "Today (current)" : "Hoy (actual)") : fmtDate(r.date)}</td>
+                  <td style={{ ...g.td, borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>
+                    <div>{periodLabel(r)}</div>
+                    {r.via && (() => {
+                      if (r.via.src === "edit") return <div style={{ fontSize: 12, color: TEXT2, marginTop: 2 }}><i className="ti ti-pencil" aria-hidden="true" style={{ marginRight: 4 }}/>{en ? "Edited by hand" : "Editado a mano"}{r.via.by ? (en ? ` by ${r.via.by}` : ` por ${r.via.by}`) : ""}</div>;
+                      const inv = (invoices || []).find(x => x.id === r.via.inv);
+                      const label = (en ? "Invoice" : "Factura") + (r.via.sup ? ` · ${r.via.sup}` : "") + (r.via.invDate ? ` · ${fmtDate(r.via.invDate)}` : "");
+                      return inv
+                        ? <button onClick={() => { setOpenInvoiceId(inv.id); setPage("invoices"); onClose(); }} style={{ background: "none", border: "none", padding: "4px 0", minHeight: 24, cursor: "pointer", color: "#0062CC", fontSize: 12, textAlign: "left", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 4 }}>
+                            <i className="ti ti-receipt" aria-hidden="true"/>{label}
+                          </button>
+                        : <div style={{ fontSize: 12, color: TEXT2, marginTop: 2 }}><i className="ti ti-receipt" aria-hidden="true" style={{ marginRight: 4 }}/>{label}{r.via.inv ? (en ? " (deleted)" : " (borrada)") : ""}</div>;
+                    })()}
+                  </td>
                   <td style={{ ...g.td, textAlign: "right", fontWeight: 600, borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>{money(r.price)}</td>
                   <td style={{ ...g.td, textAlign: "right", borderBottom: i === rows.length - 1 ? "none" : g.td.borderBottom }}>
                     {r.diff == null || Math.abs(r.diff) < 0.05 ? <span style={{ color: TEXT2 }}>—</span> : <span style={g.pp(r.diff > 0, false)}>{r.diff > 0 ? "+" : "-"}{Math.abs(r.diff).toFixed(1)}%</span>}
@@ -1764,7 +1807,7 @@ function PriceHistoryModal({ ingredient, onClose }) {
 }
 
 function Ingredients() {
-  const { ingredients, setIngredients, lang, currency, unitSystem, currentUser } = useApp();
+  const { ingredients, setIngredients, lang, currency, unitSystem, currentUser, viewOnly } = useApp();
   const isMobile = useIsMobile();
   const [search, setSrc] = useState("");
   const [fCat,   setFC]  = useState("all");
@@ -1862,7 +1905,7 @@ function Ingredients() {
       const lastEntry = priceHistory[priceHistory.length-1];
       const oldPrice = parseFloat(existing?.price)||0;
       if (oldPrice > 0 && oldPrice !== newPrice) {
-        priceHistory = [...priceHistory, { date: new Date().toISOString().slice(0,10), price: oldPrice }];
+        priceHistory = [...priceHistory, { date: new Date().toISOString().slice(0,10), price: oldPrice, src: "edit", by: currentUser?.name || "" }];
         if (priceHistory.length > 12) priceHistory = priceHistory.slice(-12); // keep last 12 entries
       }
     } else {
@@ -1922,8 +1965,8 @@ function Ingredients() {
           <option value="all">{t("allSuppliers",lang)}</option>
           {suppliers.map(s=><option key={s}>{s}</option>)}
         </select>
-        <button style={g.btnP} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("add",lang)}</button>
-        <button style={g.btnS} onClick={detectDuplicates}><i className="ti ti-copy" style={{color:FC_WARN}}/>{lang==="en"?"Detect duplicates":"Detectar duplicados"}</button>
+        {!viewOnly&&<button style={g.btnP} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("add",lang)}</button>}
+        {!viewOnly&&<button style={g.btnS} onClick={detectDuplicates}><i className="ti ti-copy" style={{color:FC_WARN}}/>{lang==="en"?"Detect duplicates":"Detectar duplicados"}</button>}
         <button style={g.btnS} onClick={()=>exportIngredients(ingredients,lang)}><i className="ti ti-file-spreadsheet" style={{color:FC_OK}}/>{lang==="en"?"Excel":"Excel"}</button>
       </div>
 
@@ -1996,8 +2039,8 @@ function Ingredients() {
                       {!d.same && <span style={g.pp(d.up,d.same)}>{d.up?"+":"-"}{d.pct}%</span>}
                     </div>
                     )}
-                    <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
-                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                    {!viewOnly&&<><button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button></>}
                   </div>
                 );
               })}
@@ -2028,8 +2071,8 @@ function Ingredients() {
                       <td style={{...g.td,paddingTop:4,paddingBottom:4}}><PriceSparkline ingredient={ing} lang={lang} onOpen={()=>setHistIng(ing)}/></td>
                       <td style={g.td}>
                         <div style={{display:"flex",gap:5}}>
-                          <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
-                          <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                          {!viewOnly&&<><button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(ing)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${ing.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                          <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>{ if (window.confirm(lang==="en"?`Delete ${ing.name}? Recipes that use it will lose its cost.`:`¿Eliminar ${ing.name}? Las recetas que lo usan perderán su costo.`)) removeIngredient(ing.id); }} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${ing.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button></>}
                         </div>
                       </td>
                     </tr>
@@ -2204,6 +2247,29 @@ function exportRecipes(recipes, ingredients, lang) {
   exportExcel(rows, lang==="en"?"Recipes":"Recetas", `ChefCost_Recipes_${new Date().toISOString().slice(0,10)}.xlsx`);
 }
 
+// A copy of the recipe made f times bigger (or smaller). Only for printing: nothing is saved.
+// Ingredient amounts, portions and total yield scale; cost per portion stays the same.
+function roundScaled(n) {
+  if (!isFinite(n)) return n;
+  return n >= 100 ? Math.round(n) : n >= 10 ? Math.round(n * 10) / 10 : Math.round(n * 100) / 100;
+}
+function scaleRecipe(recipe, f) {
+  if (!f || f === 1) return recipe;
+  const num = v => { const n = parseFloat(v); return isNaN(n) ? null : n; };
+  return {
+    ...recipe,
+    __scale: f,
+    __basePortions: recipe.portions,
+    __baseYield: recipe.total_yield,
+    portions: num(recipe.portions) !== null ? roundScaled(num(recipe.portions) * f) : recipe.portions,
+    total_yield: num(recipe.total_yield) !== null ? roundScaled(num(recipe.total_yield) * f) : recipe.total_yield,
+    ingredients: (recipe.ingredients || []).map(ri => {
+      const q = num(ri.qty);
+      return q === null ? ri : { ...ri, qty: roundScaled(q * f) };
+    }),
+  };
+}
+
 function askAndPrintRecipe(recipe, ingredients, lang, allRecipes=[], currency="$") {
   // Remove any existing modal
   const existing = document.getElementById("__recipe_print_modal");
@@ -2214,22 +2280,36 @@ function askAndPrintRecipe(recipe, ingredients, lang, allRecipes=[], currency="$
   overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:99998;display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(4px);";
 
   const isEs = lang !== "en";
+  // Scale by portions, or by total yield for a sub-recipe that has one.
+  const byYield = (recipe.recipe_type === "prep") && parseFloat(recipe.total_yield) > 0;
+  const baseAmount = byYield ? parseFloat(recipe.total_yield) : (parseFloat(recipe.portions) || 1);
+  const yieldUnit = recipe.yield_unit ? translateUnit(recipe.yield_unit, lang) : "";
+  const scaleUnitLabel = byYield ? (isEs ? `Rendimiento (${yieldUnit})` : `Yield (${yieldUnit})`) : (isEs ? "Porciones" : "Portions");
+  const baseTotal = calcRecipe(recipe, ingredients, allRecipes).total;
+  let factor = 1;
   const box = document.createElement("div");
   box.style.cssText = "background:#fff;border-radius:18px;padding:28px 28px 24px;max-width:360px;width:100%;font-family:'Inter',system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,0.25);";
   box.innerHTML = `
     <div style="font-size:15px;font-weight:800;color:#1c1c1e;margin-bottom:6px;">${isEs?"Descargar ficha":"Download recipe card"}</div>
-    <div style="font-size:12.5px;color:#8e8e93;margin-bottom:22px;line-height:1.5;">${isEs?"¿Quieres incluir el resumen de costos en la ficha?":"Do you want to include the cost summary?"}
+    <div style="font-size:12.5px;color:#8e8e93;margin-bottom:16px;line-height:1.5;">${isEs?"Elige cuánto vas a preparar y si quieres incluir los costos.":"Choose how much you will make and whether to include costs."}
     </div>
+    <div style="font-size:12px;font-weight:700;color:#1c1c1e;margin-bottom:8px;">${isEs?"Cantidad a preparar":"Batch size"}</div>
+    <div id="__rpm_chips" role="group" aria-label="${isEs?"Multiplicar receta":"Multiply recipe"}" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+      ${[0.5,1,2,3,4].map(f=>`<button type="button" data-f="${f}" aria-pressed="${f===1}" style="min-width:44px;min-height:36px;border-radius:999px;border:1px solid #d1d1d6;background:${f===1?"#1c1c1e":"#fff"};color:${f===1?"#fff":"#1c1c1e"};font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">${f===0.5?"½":f}×</button>`).join("")}
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#3a3a3c;margin-bottom:6px;">
+      <span>${scaleUnitLabel}</span>
+      <input id="__rpm_target" type="number" min="0" step="any" inputmode="decimal" value="${baseAmount}" style="width:90px;padding:7px 9px;border:1px solid #d1d1d6;border-radius:8px;font-size:13px;font-family:inherit;"/>
+    </label>
+    <div id="__rpm_summary" aria-live="polite" style="font-size:12px;color:#8e8e93;margin-bottom:18px;line-height:1.4;"></div>
     <div style="display:flex;flex-direction:column;gap:9px;">
       <button id="__rpm_with" style="background:#1c1c1e;color:#fff;border:none;border-radius:10px;padding:13px 16px;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:9px;font-family:inherit;">
-        <span style="font-size:16px;">📊</span>
         <div style="text-align:left;">
           <div>${isEs?"Con costos":"With costs"}</div>
           <div style="font-size:10.5px;font-weight:400;opacity:0.5;">${isEs?"Incluye precios, food cost y margen":"Includes pricing, food cost & margin"}</div>
         </div>
       </button>
       <button id="__rpm_without" style="background:#f5f5f7;color:#1c1c1e;border:none;border-radius:10px;padding:13px 16px;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:9px;font-family:inherit;">
-        <span style="font-size:16px;">📋</span>
         <div style="text-align:left;">
           <div>${isEs?"Sin costos":"Without costs"}</div>
           <div style="font-size:10.5px;font-weight:400;color:#8e8e93;">${isEs?"Solo ingredientes y preparación":"Ingredients & preparation only"}</div>
@@ -2244,8 +2324,23 @@ function askAndPrintRecipe(recipe, ingredients, lang, allRecipes=[], currency="$
 
   overlay.addEventListener("click", e => { if (e.target === overlay) overlay.remove(); });
   document.getElementById("__rpm_cancel").onclick = () => overlay.remove();
-  document.getElementById("__rpm_with").onclick = () => { overlay.remove(); printRecipe(recipe, ingredients, lang, allRecipes, currency, true); };
-  document.getElementById("__rpm_without").onclick = () => { overlay.remove(); printRecipe(recipe, ingredients, lang, allRecipes, currency, false); };
+  const target = document.getElementById("__rpm_target");
+  const summary = document.getElementById("__rpm_summary");
+  const chips = [...document.querySelectorAll("#__rpm_chips button")];
+  const paint = () => {
+    chips.forEach(b => { const on = Math.abs(parseFloat(b.dataset.f) - factor) < 1e-9;
+      b.setAttribute("aria-pressed", on); b.style.background = on ? "#1c1c1e" : "#fff"; b.style.color = on ? "#fff" : "#1c1c1e"; });
+    const amount = roundScaled(baseAmount * factor);
+    const what = byYield ? `${amount} ${yieldUnit}` : `${amount} ${isEs ? (amount === 1 ? "porción" : "porciones") : (amount === 1 ? "portion" : "portions")}`;
+    summary.textContent = factor === 1
+      ? (isEs ? `Receta original: ${what} · costo total ${currency}${baseTotal.toFixed(2)}` : `Original recipe: ${what} · total cost ${currency}${baseTotal.toFixed(2)}`)
+      : (isEs ? `Receta × ${roundScaled(factor)}: ${what} · costo total ${currency}${(baseTotal * factor).toFixed(2)}` : `Recipe × ${roundScaled(factor)}: ${what} · total cost ${currency}${(baseTotal * factor).toFixed(2)}`);
+  };
+  chips.forEach(b => b.onclick = () => { factor = parseFloat(b.dataset.f); target.value = roundScaled(baseAmount * factor); paint(); });
+  target.oninput = () => { const n = parseFloat(target.value); if (n > 0) { factor = n / baseAmount; paint(); } };
+  paint();
+  document.getElementById("__rpm_with").onclick = () => { overlay.remove(); printRecipe(scaleRecipe(recipe, factor), ingredients, lang, allRecipes, currency, true); };
+  document.getElementById("__rpm_without").onclick = () => { overlay.remove(); printRecipe(scaleRecipe(recipe, factor), ingredients, lang, allRecipes, currency, false); };
 }
 
 function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", showCosts=true) {
@@ -2338,6 +2433,7 @@ function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", sho
       <div class="cc-header-meta">
         <span class="cc-header-tag">${lang==="en"?"Recipe Card":"Ficha Técnica"}</span>
         <span class="cc-header-tag">${recipe.portions} ${T.portions}</span>
+        ${recipe.__scale ? `<span class="cc-header-tag">${lang==="en"?"Recipe":"Receta"} × ${roundScaled(recipe.__scale)}</span>` : ""}
       </div>
     </div>
 
@@ -2366,10 +2462,12 @@ function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", sho
       <div class="cost-cell primary">
         <div class="cost-label">${T.costPer}</div>
         <div class="cost-value">${cpp > 0 ? `${currency}${cpp.toFixed(2)}` : "—"}</div>
-        <div class="cost-sub">${lang==="en"?"per portion":"por porción"}</div>
+        <div class="cost-sub">${c.packCpp > 0
+          ? (lang==="en" ? `food ${currency}${(cpp - c.packCpp).toFixed(2)} + packaging ${currency}${c.packCpp.toFixed(2)}` : `comida ${currency}${(cpp - c.packCpp).toFixed(2)} + empaque ${currency}${c.packCpp.toFixed(2)}`)
+          : (lang==="en"?"per portion":"por porción")}</div>
       </div>
       <div class="cost-cell accent-bg">
-        <div class="cost-label">${T.sugPrice} <span class="cost-badge">${recipe.target_margin ? `${recipe.target_margin}% FC` : "30% FC"}</span></div>
+        <div class="cost-label">${T.sugPrice} <span class="cost-badge">${recipe.target_margin ? `${Math.round(100 - recipe.target_margin)}% FC` : "30% FC"}</span></div>
         <div class="cost-value">${sugP ? `${currency}${sugP.toFixed(2)}` : "—"}</div>
         <div class="cost-sub">${lang==="en"?"recommended price":"precio recomendado"}</div>
       </div>
@@ -2388,11 +2486,15 @@ function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", sho
         <div class="cost-value ${gmClass}">${grossMargin !== null ? `${grossMargin.toFixed(1)}%` : "—"}</div>
         <div class="cost-sub">${lang==="en"?"gross margin":"margen bruto"}</div>
       </div>
-      <div class="cost-cell">
+      ${recipe.__scale ? `<div class="cost-cell">
+        <div class="cost-label">${lang==="en"?"Batch cost":"Costo de la tanda"}</div>
+        <div class="cost-value">${c.total > 0 ? `${currency}${c.total.toFixed(2)}` : "—"}</div>
+        <div class="cost-sub">${lang==="en"?`recipe × ${roundScaled(recipe.__scale)}`:`receta × ${roundScaled(recipe.__scale)}`}</div>
+      </div>` : `<div class="cost-cell">
         <div class="cost-label">${T.targetMargin}</div>
         <div class="cost-value">${recipe.target_margin ? `${recipe.target_margin}%` : "70%"}</div>
         <div class="cost-sub">${lang==="en"?"target":"objetivo"}</div>
-      </div>
+      </div>`}
     </div>` : ""}
 
     <div class="cc-footer">
@@ -2639,7 +2741,7 @@ function printRecipe(recipe, ingredients, lang, allRecipes=[], currency="$", sho
 }
 
 function Recipes() {
-  const { ingredients, recipes, setRecipes, lang, currency, currentUser } = useApp();
+  const { ingredients, recipes, setRecipes, lang, currency, currentUser, viewOnly } = useApp();
   const isMobile = useIsMobile();
   const [cats,    setCats] = useState(DEFAULT_RECIPE_CATS);
   const [edit,    setEd]   = useState(null);
@@ -2773,14 +2875,14 @@ function Recipes() {
           <option value="cost">{t("sortCostHigh",lang)}</option>
         </select>
         <button style={g.btnS} onClick={()=>exportRecipes(recipes,ingredients,lang)}><i className="ti ti-file-spreadsheet" style={{color:FC_OK}}/>{lang==="en"?"Excel":"Excel"}</button>
-        <button style={{...g.btnP,marginLeft:"auto"}} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("newRecipe",lang)}</button>
+        {!viewOnly&&<button style={{...g.btnP,marginLeft:"auto"}} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("newRecipe",lang)}</button>}
       </div>
 
       {grouped.length===0&&<div style={{...g.card,padding:40,textAlign:"center"}}>
         <i className={`ti ${recType==="prep"?"ti-tool":"ti-book"}`} style={{fontSize:44,color:TEXT2,display:"block",marginBottom:12}}/>
         <div style={{fontSize:14,fontWeight:600,marginBottom:6}}>{recType==="prep"?(lang==="en"?"No prep recipes yet":"Sin prep recipes todavía"):(lang==="en"?"No dishes yet":"Sin platillos todavía")}</div>
         <div style={{fontSize:11,color:TEXT2,marginBottom:16}}>{recType==="prep"?(lang==="en"?"Create sauces, bases, marinades and other preparations":"Crea salsas, bases, marinadas y otras preparaciones"):(lang==="en"?"Create your menu dishes here":"Crea los platos de tu menú aquí")}</div>
-        <button style={g.btnP} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("newRecipe",lang)}</button>
+        {!viewOnly&&<button style={g.btnP} onClick={()=>setAN(true)}><i className="ti ti-plus"/>{t("newRecipe",lang)}</button>}
       </div>}
 
       {grouped.map(cat=>(
@@ -2803,8 +2905,8 @@ function Recipes() {
                     </div>
                     {hasSell && <span style={{...g.badge(mType(c.margin)),flexShrink:0}}>{c.margin.toFixed(0)}%</span>}
                     <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>askAndPrintRecipe(r,ingredients,lang,recipes,currency)} title={lang==="en"?"Download PDF":"Descargar PDF"} aria-label={`${lang==="en"?"Download PDF":"Descargar PDF"}: ${r.name}`}><i className="ti ti-file-download" style={{fontSize:17}}/></button>
-                    <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(r)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${r.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
-                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeRecipe(r.id)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${r.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                    {!viewOnly&&<><button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(r)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${r.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeRecipe(r.id)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${r.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button></>}
                   </div>
                 );
               })}
@@ -2880,8 +2982,8 @@ function Recipes() {
                       <td style={g.td}>
                         <div style={{display:"flex",gap:5}}>
                           <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>askAndPrintRecipe(r,ingredients,lang,recipes,currency)} title={lang==="en"?"Download PDF":"Descargar PDF"} aria-label={`${lang==="en"?"Download PDF":"Descargar PDF"}: ${r.name}`}><i className="ti ti-file-download" style={{fontSize:17}}/></button>
-                          <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(r)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${r.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
-                          <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeRecipe(r.id)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${r.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                          {!viewOnly&&<><button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setEd(r)} title={t("edit",lang)} aria-label={`${t("edit",lang)}: ${r.name}`}><i className="ti ti-pencil" style={{fontSize:17}}/></button>
+                          <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeRecipe(r.id)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${r.name}`}><i className="ti ti-trash" style={{fontSize:17}}/></button></>}
                         </div>
                       </td>
                     </tr>
@@ -3118,8 +3220,14 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
         })}
         {c.total>0&&<div style={{background:SURF2,borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:6}}>
           <div style={{fontSize:11,fontWeight:700}}><i className="ti ti-calculator" style={{marginRight:6,color:ACCENT}}/>{t("costSummary",lang)}</div>
-          {[[t("ingredientsCost",lang),`${currency}${c.raw.toFixed(3)}`,TEXT],[t("waste",lang)+" ("+r.waste_pct+"%)",`+${currency}${c.waste.toFixed(3)}`,"#9D5D00"],[t("total2",lang),`${currency}${c.total.toFixed(3)}`,ACCENT],[t("byPortion",lang),`${currency}${cpp.toFixed(3)}`,ACCENT]].map(([l,v,col],i)=>(
-            <div key={i} style={{display:"flex",justifyContent:"space-between",fontSize:12,borderTop:i===2?`1px solid ${BDR}`:"none",paddingTop:i===2?6:0,fontWeight:i>=2?700:400}}>
+          {[
+            [c.pack>0?(lang==="en"?"Food":"Comida"):t("ingredientsCost",lang),`${currency}${(c.pack>0?c.food:c.raw).toFixed(3)}`,TEXT],
+            ...(c.pack>0?[[lang==="en"?"Packaging":"Empaque",`${currency}${c.pack.toFixed(3)}`,TEXT]]:[]),
+            [t("waste",lang)+" ("+(parseFloat(r.waste_pct)||0)+"%)",`+${currency}${c.waste.toFixed(3)}`,"#9D5D00"],
+            [t("total2",lang),`${currency}${c.total.toFixed(3)}`,ACCENT,"top"],
+            [t("byPortion",lang),`${currency}${cpp.toFixed(3)}`,ACCENT,"bold"],
+          ].map(([l,v,col,kind],i)=>(
+            <div key={i} style={{display:"flex",justifyContent:"space-between",fontSize:12,borderTop:kind==="top"?`1px solid ${BDR}`:"none",paddingTop:kind==="top"?6:0,fontWeight:kind?700:400}}>
               <span style={{color:TEXT2}}>{l}</span><span style={{color:col}}>{v}</span>
             </div>
           ))}
@@ -3209,8 +3317,9 @@ function RecipeModal({recipe:init,isNew,onSave,onClose,ingredients,cats,onAddCat
 
 // ─── INVOICES ────────────────────────────────────────────────────────────────
 function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice, g, t, ACCENT, BDR, SURF2}) {
-  const { currency } = useApp();
-  const [open, setOpen] = useState(false);
+  const { currency, viewOnly } = useApp();
+  const [open, setOpen] = useState(() => !!selectedInv && group.invoices.some(i => i.id === selectedInv.id));
+  useEffect(() => { if (selectedInv && group.invoices.some(i => i.id === selectedInv.id)) setOpen(true); }, [selectedInv?.id]);
   return (
     <div style={{borderBottom:`1px solid ${BDR}`}}>
       <div role="button" tabIndex={0} aria-expanded={open} onKeyDown={e=>{ if(e.key==="Enter"||e.key===" ") setOpen(v=>!v); }} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 16px",minHeight:48,cursor:"pointer",background:"transparent"}} onClick={()=>setOpen(v=>!v)}>
@@ -3230,7 +3339,7 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
           </tr></thead>
           <tbody>{group.invoices.map(inv=>(
             <React.Fragment key={inv.id}>
-              <tr onMouseEnter={e=>e.currentTarget.style.background=SURF2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
+              <tr id={`inv-row-${inv.id}`} onMouseEnter={e=>e.currentTarget.style.background=SURF2} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                 <td style={g.td}>{inv.date}</td><td style={g.td}>{inv.supplier}</td>
                 <td style={g.td}>{inv.items} {lang==="en"?"ing.":"ing."}</td>
                 <td style={{...g.td,fontWeight:600}}>{inv.total}</td>
@@ -3241,9 +3350,9 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
                         <i className="ti ti-eye" style={{fontSize:12}}/>{selectedInv?.id===inv.id?(lang==="en"?"Hide":"Ocultar"):(lang==="en"?"View":"Ver")}
                       </button>
                     )}
-                    <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeInvoice(inv)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${inv.supplier} ${inv.date}`}>
+                    {!viewOnly&&<button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>removeInvoice(inv)} title={t("delete",lang)} aria-label={`${t("delete",lang)}: ${inv.supplier} ${inv.date}`}>
                       <i className="ti ti-trash" style={{fontSize:17}}/>
-                    </button>
+                    </button>}
                   </div>
                 </td>
               </tr>
@@ -3282,7 +3391,7 @@ function MonthAccordion({group, lang, selectedInv, setSelectedInv, removeInvoice
 }
 
 function Invoices() {
-  const { invoices, setInvoices, ingredients, setIngredients, lang, currency, unitSystem, currentUser, plan, setPage, setSettingsTab } = useApp();
+  const { invoices, setInvoices, ingredients, setIngredients, lang, currency, unitSystem, currentUser, plan, setPage, setSettingsTab, viewOnly } = useApp();
   const [activeTab, setActiveTab] = useState("upload");
   // Básico plan: AI scans used this calendar month (null = not counted / no limit).
   const limited = plan === "starter";
@@ -3305,6 +3414,15 @@ function Invoices() {
   const [msg,setMsg]=useState("");
   const [ext,setExt]=useState([]);
   const [selectedInv, setSelectedInv] = useState(null);
+  const { openInvoiceId, setOpenInvoiceId } = useApp();
+  useEffect(() => {
+    if (!openInvoiceId) return;
+    const inv = invoices.find(x => x.id === openInvoiceId);
+    setOpenInvoiceId(null);
+    if (!inv) return;
+    setSelectedInv(inv);
+    setTimeout(() => document.getElementById("inv-row-" + inv.id)?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
+  }, [openInvoiceId]);
   const ref=useRef();
   const _du = defaultUnits(unitSystem);
   const blankItem = {id:Date.now(),name:"",category:"otros",qty:"",unit_purchase:_du.unit_purchase,unit_use:_du.unit_use,pack_size:"",unit_price:"",total:"",supplier:"",grouped:false};
@@ -3315,7 +3433,7 @@ function Invoices() {
   const updManual = (id,k,v) => setManualItems(p=>p.map(i=>i.id===id?{...i,[k]:v}:i));
   const rmManual = (id) => setManualItems(p=>p.filter(i=>i.id!==id));
 
-  const PROMPT=`Analiza esta factura de restaurante/supermercado. Extrae TODOS los productos alimenticios.\n\nREGLAS IMPORTANTES:\n- "qty": cantidad de empaques/unidades compradas (ej: 2 cases, 4 bags)\n- "unit": unidad de compra del empaque (case, bag, box, lb, oz, ct, etc)\n- "pack_size": peso o volumen DENTRO de cada empaque en la unidad base (ej: si es "2 cases of 40lb" → pack_size: 40). Si no aplica o no se menciona, pon null.\n- "pack_unit": unidad de pack_size (ej: "2 cases of 40lb" → pack_unit: "lb"). Usa una de las unidades normalizadas de abajo; null si pack_size es null.\n- "unit_price": precio por unidad/empaque\n- "total": total de esa línea\n- "category": categoría del ingrediente. USA EXACTAMENTE uno de estos valores: carnes, lacteos, vegetales, panaderia, condimentos, aceites, otros\n  * carnes = carnes, aves, mariscos, proteínas, embutidos\n  * lacteos = queso, leche, crema, mantequilla, yogur, huevos\n  * vegetales = verduras, frutas, hongos, hierbas frescas\n  * panaderia = pan, tortillas, harinas, arroz, pasta, granos\n  * condimentos = salsas, especias, aderezos, vinagres, azúcar, sal\n  * aceites = aceites, mantecas, grasas, líquidos de cocina\n  * otros = cualquier cosa que no encaje en las anteriores\n- Agrupa productos duplicados sumando cantidades (grouped:true)\n- Detecta proveedor y fecha si aparecen\n\nResponde SOLO JSON sin markdown ni texto extra:\n{"supplier":"...","date":"YYYY-MM-DD","items":[{"name":"...","qty":1.0,"unit":"lb","unit_price":0.0,"total":0.0,"grouped":false,"pack_size":null,"pack_unit":null,"category":"otros"}]}\n\nNormaliza unit a uno de estos: lb, oz, kg, g, L, ml, fl oz, gal, cup, tbsp, tsp, ct, box, bag, bunch, can, bottle, block, case`;
+  const PROMPT=`Analiza esta factura de restaurante/supermercado. Extrae TODOS los productos alimenticios, y también el empaque y los desechables que se usan para servir o para llevar (contenedores, vasos, tapas, popotes, servilletas, cubiertos desechables, bolsas para llevar, papel aluminio, papel para envolver). NO incluyas productos de limpieza ni químicos.\n\nREGLAS IMPORTANTES:\n- "qty": cantidad de empaques/unidades compradas (ej: 2 cases, 4 bags)\n- "unit": unidad de compra del empaque (case, bag, box, lb, oz, ct, etc)\n- "pack_size": peso o volumen DENTRO de cada empaque en la unidad base (ej: si es "2 cases of 40lb" → pack_size: 40). Si no aplica o no se menciona, pon null.\n- "pack_unit": unidad de pack_size (ej: "2 cases of 40lb" → pack_unit: "lb"). Usa una de las unidades normalizadas de abajo; null si pack_size es null.\n- "unit_price": precio por unidad/empaque\n- "total": total de esa línea\n- "category": categoría del ingrediente. USA EXACTAMENTE uno de estos valores: carnes, lacteos, vegetales, panaderia, condimentos, aceites, empaque, otros\n  * carnes = carnes, aves, mariscos, proteínas, embutidos\n  * lacteos = queso, leche, crema, mantequilla, yogur, huevos\n  * vegetales = verduras, frutas, hongos, hierbas frescas\n  * panaderia = pan, tortillas, harinas, arroz, pasta, granos\n  * condimentos = salsas, especias, aderezos, vinagres, azúcar, sal\n  * aceites = aceites, mantecas, grasas, líquidos de cocina\n  * empaque = contenedores, vasos, tapas, popotes, servilletas, cubiertos desechables, bolsas, aluminio, papel para envolver\n  * otros = cualquier cosa que no encaje en las anteriores\n- Agrupa productos duplicados sumando cantidades (grouped:true)\n- Detecta proveedor y fecha si aparecen\n\nResponde SOLO JSON sin markdown ni texto extra:\n{"supplier":"...","date":"YYYY-MM-DD","items":[{"name":"...","qty":1.0,"unit":"lb","unit_price":0.0,"total":0.0,"grouped":false,"pack_size":null,"pack_unit":null,"category":"otros"}]}\n\nNormaliza unit a uno de estos: lb, oz, kg, g, L, ml, fl oz, gal, cup, tbsp, tsp, ct, box, bag, bunch, can, bottle, block, case`;
 
   function hFile(f){if(!f)return;setFile(f);setSt("idle");setExt([]);setMsg("");if(f.type.startsWith("image/")){const r=new FileReader();r.onload=e=>setPrev(e.target.result);r.readAsDataURL(f);}else setPrev(null);}
 
@@ -3368,7 +3486,7 @@ function Invoices() {
         try { hist = JSON.parse(ex.price_history || "[]"); } catch(e) { hist = []; }
         if (!Array.isArray(hist)) hist = [];
         const oldP = parseFloat(ex.price) || 0;
-        if (oldP > 0 && Math.abs(oldP - plan.price) > 1e-9) hist = [...hist, { date: new Date().toISOString().slice(0,10), price: oldP }].slice(-12);
+        if (oldP > 0 && Math.abs(oldP - plan.price) > 1e-9) hist = [...hist, { date: new Date().toISOString().slice(0,10), price: oldP, src: "inv", inv: invData.id, sup: supplier, invDate: invData.date }].slice(-12);
         const updateFields = { prev_price:ex.price, price:plan.price, ...(plan.pack_size != null ? { pack_size:plan.pack_size } : {}), price_history: JSON.stringify(hist) };
         const res = await saveIngredientRow("update", updateFields, ex.id);
         if (!res.error) {
@@ -3428,15 +3546,15 @@ function Invoices() {
 
   return (
     <div style={{padding:20,display:"flex",flexDirection:"column",gap:16}}>
-      <div style={{display:"flex",gap:4,background:SURF2,borderRadius:10,padding:4,width:"fit-content"}}>
+      {!viewOnly&&<div style={{display:"flex",gap:4,background:SURF2,borderRadius:10,padding:4,width:"fit-content"}}>
         {[["upload",lang==="en"?"Scan invoice":"Escanear factura"],["manual",lang==="en"?"Manual entry":"Entrada manual"]].map(([id,label])=>(
           <button key={id} style={{background:activeTab===id?SURF:"transparent",color:activeTab===id?TEXT:TEXT2,border:"none",borderRadius:8,padding:"8px 16px",fontSize:12,fontWeight:activeTab===id?600:400,cursor:"pointer"}} onClick={()=>{setActiveTab(id);setSt("idle");setFile(null);setPrev(null);setExt([]);setMsg("");}}>
             {label}
           </button>
         ))}
-      </div>
+      </div>}
 
-      {activeTab==="upload"&&<>
+      {!viewOnly&&activeTab==="upload"&&<>
         {st!=="review"&&st!=="saved"&&<>
           <div style={{border:`2px dashed ${drag?ACCENT:BDR}`,borderRadius:12,padding:"36px 20px",textAlign:"center",cursor:"pointer",background:drag?"rgba(200,49,43,0.03)":SURF,display:"flex",flexDirection:"column",alignItems:"center",gap:10}}
             onDragOver={e=>{e.preventDefault();setDrag(true);}} onDragLeave={()=>setDrag(false)} onDrop={e=>{e.preventDefault();setDrag(false);hFile(e.dataTransfer.files[0]);}} onClick={()=>ref.current.click()}>
@@ -3524,7 +3642,7 @@ function Invoices() {
         </div>}
       </>}
 
-      {activeTab==="manual"&&<div style={{display:"flex",flexDirection:"column",gap:12}}>
+      {!viewOnly&&activeTab==="manual"&&<div style={{display:"flex",flexDirection:"column",gap:12}}>
         <div style={{...g.card,padding:16,display:"flex",flexDirection:"column",gap:12}}>
           <div style={{fontSize:13,fontWeight:700}}>{lang==="en"?"Invoice details":"Datos de la factura"}</div>
           <div style={{display:"flex",gap:10}}>
@@ -3646,7 +3764,7 @@ function InventoryDateCard() {
 }
 
 function Inventory() {
-  const { ingredients, setIngredients, lang, currency, currentUser } = useApp();
+  const { ingredients, setIngredients, lang, currency, currentUser, viewOnly } = useApp();
   const isMobile = useIsMobile();
   const [mode,setMode]=useState("view");
   const [counts,setCounts]=useState({});
@@ -3724,7 +3842,7 @@ function Inventory() {
     <div style={{padding:20,display:"flex",flexDirection:"column",gap:16}}>
       {mode!=="counting"&&<InventoryDateCard/>}
       <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
-        {mode==="view"&&<><span style={{flex:1,fontSize:13,color:TEXT2}}>{saved?t("lastCountSaved",lang):t("noInventoryYet",lang)}</span><button style={g.btnP} onClick={start}><i className="ti ti-clipboard-list"/>{t("startCount",lang)}</button></>}
+        {mode==="view"&&<><span style={{flex:1,fontSize:13,color:TEXT2}}>{saved?t("lastCountSaved",lang):t("noInventoryYet",lang)}</span>{!viewOnly&&<button style={g.btnP} onClick={start}><i className="ti ti-clipboard-list"/>{t("startCount",lang)}</button>}</>}
         {mode==="counting"&&<><span style={{flex:1,fontSize:13,color:ACCENT,fontWeight:600}}><i className="ti ti-clipboard-list" style={{marginRight:6}}/>{t("countInProgress",lang)}</span><button style={g.btnP} onClick={save}><i className="ti ti-device-floppy"/>{t("save",lang)}</button><button style={g.btnS} onClick={()=>{setCounts({});setMode("view");}}>{t("cancel",lang)}</button></>}
         {mode==="saved"&&<><span style={{flex:1,fontSize:13,color:FC_OK,fontWeight:600}}><i className="ti ti-circle-check" aria-hidden="true" style={{marginRight:4}}/>{lang==="en"?"Saved":"Guardado"} — {t("totalValue",lang)}: <strong>{fmt(totalVal,currency)}</strong></span><button style={g.btnS} onClick={exportInventory}><i className="ti ti-file-spreadsheet"/>{lang==="en"?"Export Excel":"Exportar Excel"}</button><button style={g.btnP} onClick={start}><i className="ti ti-refresh"/>{t("newCount",lang)}</button></>}
       </div>
@@ -3841,7 +3959,7 @@ function Inventory() {
       {mode==="view"&&!saved&&<div style={{...g.card,padding:40,textAlign:"center"}}>
         <i className="ti ti-clipboard-list" style={{fontSize:44,color:TEXT2,display:"block",marginBottom:12}}/>
         <div style={{fontSize:14,fontWeight:600,marginBottom:8}}>{t("noInventoryYet",lang)}</div>
-        <button style={g.btnP} onClick={start}><i className="ti ti-clipboard-list"/>{t("startFirstCount",lang)}</button>
+        {!viewOnly&&<button style={g.btnP} onClick={start}><i className="ti ti-clipboard-list"/>{t("startFirstCount",lang)}</button>}
       </div>}
     </div>
   );
@@ -3962,7 +4080,7 @@ function translateReason(reason, toLang) {
 }
 
 function WasteLog() {
-  const { ingredients, recipes, lang, currency, currentUser } = useApp();
+  const { ingredients, recipes, lang, currency, currentUser, viewOnly } = useApp();
   const isMobile = useIsMobile();
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -4138,9 +4256,9 @@ function WasteLog() {
               <i className="ti ti-download" style={{fontSize:13}}/>{lang==="en"?"Export CSV":"Exportar CSV"}
             </button>
           )}
-          <button style={g.btnP} onClick={()=>setShowForm(v=>!v)}>
+          {!viewOnly&&<button style={g.btnP} onClick={()=>setShowForm(v=>!v)}>
             <i className={`ti ${showForm?"ti-x":"ti-plus"}`}/>{showForm?(lang==="en"?"Cancel":"Cancelar"):(lang==="en"?"Log waste":"Registrar desperdicio")}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -4243,7 +4361,7 @@ function WasteLog() {
                         <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Yes, delete":"Sí, eliminar"} aria-label={lang==="en"?"Yes, delete":"Sí, eliminar"}><i className="ti ti-check" style={{fontSize:17}}/></button>
                         <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setConfirmDelete(null)} title={lang==="en"?"Cancel":"Cancelar"} aria-label={lang==="en"?"Cancel":"Cancelar"}><i className="ti ti-x" style={{fontSize:17}}/></button>
                       </>
-                    : <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Delete":"Eliminar"} aria-label={`${lang==="en"?"Delete":"Eliminar"}: ${log.item_name||""}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>}
+                    : viewOnly ? null : <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Delete":"Eliminar"} aria-label={`${lang==="en"?"Delete":"Eliminar"}: ${log.item_name||""}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>}
                 </div>
               ))}
             </div>
@@ -4282,7 +4400,7 @@ function WasteLog() {
                             <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Yes, delete":"Sí, eliminar"} aria-label={lang==="en"?"Yes, delete":"Sí, eliminar"}><i className="ti ti-check" style={{fontSize:17}}/></button>
                             <button style={{...g.btnI,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>setConfirmDelete(null)} title={lang==="en"?"Cancel":"Cancelar"} aria-label={lang==="en"?"Cancel":"Cancelar"}><i className="ti ti-x" style={{fontSize:17}}/></button>
                           </div>
-                        : <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Delete":"Eliminar"} aria-label={`${lang==="en"?"Delete":"Eliminar"}: ${log.item_name||""}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
+                        : viewOnly ? null : <button style={{...g.btnD,width:36,height:36,padding:0,justifyContent:"center"}} onClick={()=>remove(log.id)} title={lang==="en"?"Delete":"Eliminar"} aria-label={`${lang==="en"?"Delete":"Eliminar"}: ${log.item_name||""}`}><i className="ti ti-trash" style={{fontSize:17}}/></button>
                       }
                     </td>
                   </tr>
@@ -6558,6 +6676,7 @@ export default function App() {
   const [plan, setPlan] = useState("trial"); // "trial" | "starter" | "pro"
   const [billing, setBilling] = useState(null); // Stripe state of the restaurant (SQL 11); null until known
   const [billingReturn, setBillingReturn] = useState(null); // "success" | "cancel" | "portal" after coming back from Stripe
+  const [openInvoiceId, setOpenInvoiceId] = useState(null); // open Invoices on this invoice (from a price change)
   const [settingsTab, setSettingsTab] = useState(null); // open Settings on a given tab (e.g. "billing")
   const [inventoryDate, setInventoryDate] = useState(""); // YYYY-MM-DD
   const [page,        setPage]        = useState("dashboard");
@@ -6667,7 +6786,7 @@ export default function App() {
   const canEdit   = (id) => !currentUser ? false : currentUser.role==="admin" ? true : currentUser.permissions[id]==="edit";
   VIEW_ONLY = !!currentUser && page!=="settings" && !canEdit(page);
 
-  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab };
+  const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab, openInvoiceId, setOpenInvoiceId, viewOnly: VIEW_ONLY };
 
   const PAGES = { dashboard:<Dashboard/>, ingredients:<Ingredients/>, recipes:<Recipes/>, invoices:<Invoices/>, inventory:<Inventory/>, wastelog:<WasteLog/>, shopping:<ShoppingList/>, sales: hasPremium(plan) ? <Sales/> : <PremiumLock
       title={lang==="en"?"Sales is part of the Premium plan":"Ventas es parte del plan Premium"}

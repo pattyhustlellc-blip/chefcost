@@ -8,8 +8,11 @@
 //   STRIPE_PRICE_PREMIUM_MES     price_... ($69 monthly)
 //   STRIPE_PRICE_PREMIUM_ANO     price_... ($690 yearly)
 //   APP_URL (optional)           where to send people back if the request has no allowed origin
+//   STRIPE_MANAGED_PAYMENTS      "on" = Stripe sells as merchant of record and handles sales tax
+//                                (Managed Payments must also be turned on in the Stripe Dashboard).
+//                                Anything else or missing = off.
 // SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
-import Stripe from "npm:stripe@17.7.0";
+import Stripe from "npm:stripe@18.5.0"; // API 2025-08-27.basil (Managed Payments needs basil or later)
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
@@ -24,6 +27,7 @@ const PRICES: Record<string, string | undefined> = {
   "pro:year": Deno.env.get("STRIPE_PRICE_PREMIUM_ANO"),
 };
 const LIVE_STATUSES = ["active", "trialing", "past_due"];
+const MANAGED_PAYMENTS = (Deno.env.get("STRIPE_MANAGED_PAYMENTS") ?? "").toLowerCase() === "on";
 
 // Only send people back to ChefCost's own addresses.
 const ALLOWED_ORIGIN = /^(https:\/\/([a-z0-9-]+\.)*(chefcostapp\.com|vercel\.app)|http:\/\/localhost(:\d+)?)$/i;
@@ -66,6 +70,16 @@ Deno.serve(async (req) => {
 
     // 2) Stripe customer for this restaurant (created once, then reused).
     let customerId = rest.stripe_customer_id as string | null;
+    if (customerId) {
+      // A customer saved in test mode does not exist in live mode (and the reverse): make a new one.
+      try {
+        const c = await stripe.customers.retrieve(customerId);
+        if ((c as { deleted?: boolean }).deleted) customerId = null;
+      } catch (e) {
+        if ((e as { code?: string }).code === "resource_missing") customerId = null;
+        else throw e;
+      }
+    }
     if (!customerId) {
       const customer = await stripe.customers.create({
         name: rest.name ?? undefined,
@@ -93,7 +107,8 @@ Deno.serve(async (req) => {
     const price = PRICES[`${plan}:${interval}`];
     if (!price) return reply(500, { error: "price_not_configured" });
 
-    const session = await stripe.checkout.sessions.create({
+    // deno-lint-ignore no-explicit-any
+    const params: any = {
       mode: "subscription",
       customer: customerId,
       line_items: [{ price, quantity: 1 }],
@@ -104,7 +119,9 @@ Deno.serve(async (req) => {
       locale: lang,
       success_url: `${back}/?billing=success`,
       cancel_url: `${back}/?billing=cancel`,
-    });
+    };
+    if (MANAGED_PAYMENTS) params.managed_payments = { enabled: true };
+    const session = await stripe.checkout.sessions.create(params);
     return reply(200, { url: session.url, kind: "checkout" });
   } catch (e) {
     console.error("billing error", e);

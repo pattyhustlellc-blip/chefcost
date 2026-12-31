@@ -8,7 +8,7 @@
 // Secrets (Supabase > Edge Functions > Secrets), never in this file:
 //   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET (whsec_...),
 //   STRIPE_PRICE_BASICO_MES, STRIPE_PRICE_BASICO_ANO, STRIPE_PRICE_PREMIUM_MES, STRIPE_PRICE_PREMIUM_ANO
-import Stripe from "npm:stripe@17.7.0";
+import Stripe from "npm:stripe@18.5.0"; // API 2025-08-27.basil, same as "billing"
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
