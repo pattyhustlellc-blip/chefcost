@@ -36,13 +36,18 @@ const isReadOnly = (plan, b) => {
   return plan === "trial" && trialEnd !== null && trialEnd <= Date.now();
 };
 let READ_ONLY = false;
+let VIEW_ONLY = false;                       // the user's permission on the current screen is "view"
 let onReadOnlyBlocked = null;
 const RO_OPEN_TABLES = ["app_settings"];
 const roText = (lang) => lang === "en"
   ? "Your account is read-only. Pick a plan in Settings > Billing to edit again."
   : "Tu cuenta está en solo lectura. Elige un plan en Configuración > Suscripción para volver a editar.";
+const permText = (lang) => lang === "en"
+  ? "You can only view this section. Ask your administrator for edit permission."
+  : "En esta sección solo puedes ver. Pide permiso de edición a tu administrador.";
+const blockText = (lang) => READ_ONLY ? roText(lang) : permText(lang);
 function blockedQuery() {
-  const res = { data: null, error: { message: roText(READ_ONLY_LANG), code: "read_only" }, status: 403, count: null };
+  const res = { data: null, error: { message: blockText(READ_ONLY_LANG), code: "read_only" }, status: 403, count: null };
   const chain = new Proxy(function () {}, {
     get(_, k) { return k === "then" ? (ok, bad) => Promise.resolve(res).then(ok, bad) : () => chain; },
     apply() { return chain; },
@@ -53,7 +58,7 @@ let READ_ONLY_LANG = "es";
 const _rawFrom = supabase.from.bind(supabase);
 supabase.from = (table) => {
   const q = _rawFrom(table);
-  if (!READ_ONLY || RO_OPEN_TABLES.includes(table)) return q;
+  if ((!READ_ONLY && !VIEW_ONLY) || RO_OPEN_TABLES.includes(table)) return q;
   return new Proxy(q, {
     get(t, k) {
       if (k === "insert" || k === "update" || k === "upsert" || k === "delete") {
@@ -70,7 +75,7 @@ function ReadOnlyNotice() {
   const { lang } = useApp();
   useEffect(() => {
     let last = 0;
-    onReadOnlyBlocked = () => { const n = Date.now(); if (n - last > 3000) { last = n; showToast(roText(lang), "info"); } };
+    onReadOnlyBlocked = () => { const n = Date.now(); if (n - last > 3000) { last = n; showToast(blockText(lang), "info"); } };
     return () => { onReadOnlyBlocked = null; };
   }, [lang]);
   return null;
@@ -3255,7 +3260,7 @@ function Invoices() {
 
   async function process(){
     if(!file)return;
-    if(READ_ONLY){setMsg(roText(lang));return;}setSt("processing");setPct(10);setMsg(lang==="en"?"Reading file...":"Leyendo archivo...");
+    if(READ_ONLY||VIEW_ONLY){setMsg(blockText(lang));return;}setSt("processing");setPct(10);setMsg(lang==="en"?"Reading file...":"Leyendo archivo...");
     try{
       const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(",")[1]);r.onerror=rej;r.readAsDataURL(file)});
       setPct(40);setMsg(lang==="en"?"AI is analyzing your invoice...":"La IA está analizando tu factura...");
@@ -6584,6 +6589,7 @@ export default function App() {
 
   const canAccess = (id) => !currentUser ? false : currentUser.role==="admin" ? true : !!currentUser.permissions[id];
   const canEdit   = (id) => !currentUser ? false : currentUser.role==="admin" ? true : currentUser.permissions[id]==="edit";
+  VIEW_ONLY = !!currentUser && page!=="settings" && !canEdit(page);
 
   const ctx = { currentUser, setUser, users, setUsers, ingredients, setIngredients, recipes, setRecipes, invoices, setInvoices, lang, setLang, currency, setCurrency, unitSystem, setUnitSystem, mainSupplier, setMainSupplier, pendingShopping, setPendingShopping, setPage, shoppingSubmitted, setShoppingSubmitted, shoppingSubmittedBy, setShoppingSubmittedBy, restaurantName, setRestaurantName, restaurantLogo, setRestaurantLogo, plan, setPlan, inventoryDate, setInventoryDate, billing, refreshBilling, billingReturn, setBillingReturn, readOnly, settingsTab, setSettingsTab };
 
