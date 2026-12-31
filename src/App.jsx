@@ -81,8 +81,9 @@ function ReadOnlyNotice() {
   return null;
 }
 
-// Plan Básico ("starter") limits. The free trial is a Premium trial, so it has no limits.
-const hasPremium = (plan) => plan === "pro" || plan === "trial";
+// Plan Básico ("starter") limits. Every other plan has none: "pro", the free trial (a Premium
+// trial) and "owner" (the owner's own restaurant, set by hand in the database).
+const hasPremium = (plan) => plan !== "starter";
 const BASIC_SCAN_LIMIT = 20;
 const BASIC_USER_LIMIT = 3;
 async function countScansThisMonth(rid) {
@@ -6130,7 +6131,7 @@ function Settings() {
       {tab==="billing"&&currentUser.role==="admin"&&(()=>{
         const es = lang==="es";
         // Plan ids stay "starter" / "pro" in the database; only the names shown change.
-        const PLAN_LABEL = { trial: es?"Prueba gratuita":"Free trial", starter: es?"Básico":"Basic", pro: "Premium" };
+        const PLAN_LABEL = { trial: es?"Prueba gratuita":"Free trial", starter: es?"Básico":"Basic", pro: "Premium", owner: "Premium" };
         const TIERS = [
           {
             id:"starter", name:es?"Básico":"Basic", monthly:39, yearly:390,
